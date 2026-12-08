@@ -16,6 +16,9 @@ export class Engine extends EventTarget {
     this.inputLabel = '';
     this.inputDeviceId = '';
     this.preferredDevice = '';
+    this.inCh = -1;
+    this.routeNodes = null;
+    this.diag = null;
     this.state = null;
     this.peaks = new Array(MAX_TRACKS).fill(null);
     this.dumps = new Map();
@@ -24,17 +27,26 @@ export class Engine extends EventTarget {
 
   get sampleRate() { return this.ctx ? this.ctx.sampleRate : 48000; }
 
-  /** Käynnistä ääni. Kutsuttava käyttäjän eleestä (iOS). */
-  async start({ mic = true } = {}) {
+  /**
+   * Käynnistä ääni. Kutsuttava käyttäjän eleestä (iOS).
+   * micFirst: avaa sisääntulo ennen AudioContextia, jolloin konteksti syntyy
+   * valmiiksi USB-laitteen reitille ja näytetaajuudelle (äänen uudelleenkäynnistys).
+   */
+  async start({ mic = true, micFirst = false } = {}) {
     try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* ei tukea */ }
+    let micError = null;
+    let early = null;
+    if (mic && micFirst) {
+      try { early = await this.acquire(this.preferredDevice); } catch (e) { micError = e; }
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC({ latencyHint: 'interactive' });
     this.ctx = ctx;
     const resumed = ctx.resume();
     ctx.addEventListener('statechange', () => this.dispatchEvent(new CustomEvent('inputstate')));
 
-    let micError = null;
-    if (mic) {
+    if (early) this.attach(early);
+    else if (mic && !micFirst) {
       try { await this.openMic(); } catch (e) { micError = e; }
     }
 
@@ -52,10 +64,29 @@ export class Engine extends EventTarget {
     this.inputBus = ctx.createGain();
     this.inputBus.connect(this.node);
     this.node.connect(ctx.destination);
-    if (this.micSource) this.micSource.connect(this.inputBus);
+    this.route();
 
-    await resumed;
+    await Promise.race([resumed, new Promise((r) => setTimeout(r, 1500))]);
     return { micError };
+  }
+
+  /**
+   * Käynnistä koko äänimoottori uudelleen nykyiselle äänireitille.
+   * Loopit, asetukset ja raitojen tila säilyvät (dump → uusi konteksti → load).
+   */
+  async restart() {
+    const hasLoops = this.state && this.state.tracks.some((t) => t.len > 0);
+    const data = hasLoops ? await this.dump().catch(() => null) : null;
+    const hadMic = this.hasMic || this.inputLost;
+    this.preferredDevice = this.inputDeviceId || this.preferredDevice;
+    this.closeMic();
+    const old = this.ctx;
+    try { this.node.disconnect(); } catch { /* */ }
+    this.node = null; this.inputBus = null; this.state = null; this.diag = null;
+    try { await old.close(); } catch { /* */ }
+    const res = await this.start({ mic: hadMic, micFirst: true });
+    if (data) this.load(data);
+    return res;
   }
 
   /**
@@ -63,6 +94,18 @@ export class Engine extends EventTarget {
    * ilman sitä käytetään järjestelmän oletusta.
    */
   async openMic(deviceId = this.preferredDevice) {
+    // iOS sallii vain yhden kaappauksen kerrallaan: jos vanha virta on vielä
+    // auki, uusi laite voi jäädä mykäksi. Suljetaan vanha ensin.
+    this.closeMic();
+    const stream = await this.acquire(deviceId);
+    this.attach(stream);
+    // Äänireitin vaihto (USB-laite) voi keskeyttää AudioContextin iOS:ssä.
+    if (this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch { /* vaatii kosketuksen */ } }
+    return this.inputLabel;
+  }
+
+  /** Pyydä äänivirta laitteelta (ei vielä kytketä mihinkään). */
+  async acquire(deviceId) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('Selain ei tue äänen sisääntuloa');
     }
@@ -72,23 +115,24 @@ export class Engine extends EventTarget {
       autoGainControl: false,
       channelCount: { ideal: 2 },
     };
-    // iOS sallii vain yhden kaappauksen kerrallaan: jos vanha virta on vielä
-    // auki, uusi laite voi jäädä mykäksi. Suljetaan vanha ensin.
-    this.closeMic();
-    let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      return await navigator.mediaDevices.getUserMedia({
         audio: deviceId ? { ...base, deviceId: { exact: deviceId } } : base,
       });
     } catch (e) {
       // valittu laite puuttuu (irrotettu tai tunniste vaihtunut): oletuslaite
       if (!deviceId || e.name === 'NotAllowedError') throw e;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: base });
+      return navigator.mediaDevices.getUserMedia({ audio: base });
     }
+  }
+
+  /** Kytke äänivirta äänimoottoriin. */
+  attach(stream) {
     this.micStream = stream;
     this.inputLost = false;
     this.micSource = this.ctx.createMediaStreamSource(stream);
-    if (this.inputBus) this.micSource.connect(this.inputBus);
+    this.diag = null;
+    this.route();
     const track = stream.getAudioTracks()[0];
     this.inputLabel = track ? track.label : '';
     this.inputDeviceId = track && track.getSettings ? (track.getSettings().deviceId || '') : '';
@@ -102,13 +146,68 @@ export class Engine extends EventTarget {
       track.onmute = changed;
       track.onunmute = changed;
     }
-    // Äänireitin vaihto (USB-laite) voi keskeyttää AudioContextin iOS:ssä.
-    if (this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch { /* vaatii kosketuksen */ } }
     this.dispatchEvent(new CustomEvent('input', { detail: { label: this.inputLabel, id: this.inputDeviceId } }));
-    return this.inputLabel;
+  }
+
+  /**
+   * Sisääntulon reititys looperiin. inCh = -1: kanavat sellaisenaan (stereo);
+   * inCh = k: kanavapari k, k+1 (monikanavaiset USB-laitteet).
+   */
+  route() {
+    if (this.routeNodes) for (const n of this.routeNodes) { try { n.disconnect(); } catch { /* */ } }
+    this.routeNodes = null;
+    if (!this.micSource || !this.inputBus) return;
+    try { this.micSource.disconnect(); } catch { /* */ }
+    const k = this.inCh;
+    if (k == null || k < 0) {
+      this.micSource.connect(this.inputBus);
+    } else {
+      const sp = this.ctx.createChannelSplitter(8);
+      const mg = this.ctx.createChannelMerger(2);
+      this.micSource.connect(sp);
+      sp.connect(mg, k, 0);
+      sp.connect(mg, Math.min(7, k + 1), 1);
+      mg.connect(this.inputBus);
+      this.routeNodes = [sp, mg];
+    }
+    this.diag = null;  // mittarit kytketään uudelleen
+  }
+
+  setInputChannels(k) { this.inCh = k; this.route(); }
+
+  /** Huipputaso kanavittain suoraan äänivirrasta (ohittaa looperin). */
+  channelLevels(n = 2) {
+    if (!this.micSource || !this.ctx) return [];
+    if (!this.diag || this.diag.src !== this.micSource) {
+      const sp = this.ctx.createChannelSplitter(8);
+      const sink = this.ctx.createGain();
+      sink.gain.value = 0;
+      sink.connect(this.ctx.destination);
+      const an = [];
+      for (let i = 0; i < 8; i++) {
+        const a = this.ctx.createAnalyser();
+        a.fftSize = 512;
+        sp.connect(a, i);
+        a.connect(sink);
+        an.push(a);
+      }
+      this.micSource.connect(sp);
+      this.diag = { src: this.micSource, an, buf: new Float32Array(512) };
+    }
+    const out = [];
+    for (let i = 0; i < Math.min(8, n); i++) {
+      this.diag.an[i].getFloatTimeDomainData(this.diag.buf);
+      let p = 0;
+      for (const v of this.diag.buf) { const a = v < 0 ? -v : v; if (a > p) p = a; }
+      out.push(p);
+    }
+    return out;
   }
 
   closeMic() {
+    this.diag = null;
+    if (this.routeNodes) for (const n of this.routeNodes) { try { n.disconnect(); } catch { /* */ } }
+    this.routeNodes = null;
     if (this.micSource) { try { this.micSource.disconnect(); } catch { /* */ } }
     if (this.micStream) {
       this.micStream.getTracks().forEach((t) => { t.onended = null; t.onmute = null; t.onunmute = null; t.stop(); });

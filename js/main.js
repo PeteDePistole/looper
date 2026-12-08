@@ -21,7 +21,7 @@ const DEFAULT_PARAMS = { vol: 0.8, pan: 0, mute: false, solo: false, layers: 0.9
 // ------------------------------------------------------------ asetukset
 const SETTINGS_KEY = 'loopper.settings.v1';
 const settings = Object.assign(
-  { latencyMs: null, monitor: true, inGain: 1, masterVol: 0.9, theme: 'dark', tracks: 2 },
+  { latencyMs: null, monitor: true, inGain: 1, masterVol: 0.9, theme: 'dark', tracks: 2, inCh: -1 },
   readJSON(SETTINGS_KEY),
 );
 // Metronomin asetukset säilyvät; päällä/pois ei (sovellus aukeaa aina hiljaisena).
@@ -52,6 +52,7 @@ async function boot(withMic) {
   splash.classList.add('busy');
   let res;
   engine.preferredDevice = settings.inputId || '';
+  engine.inCh = settings.inCh;
   try {
     res = await engine.start({ mic: withMic });
   } catch (e) {
@@ -61,12 +62,7 @@ async function boot(withMic) {
     return;
   }
   if (settings.latencyMs == null) settings.latencyMs = Math.round(engine.estimateLatency() * 1000);
-  engine.setLatencySeconds(settings.latencyMs / 1000);
-  engine.setGlobal('monitor', settings.monitor ? 1 : 0);
-  engine.setGlobal('inGain', settings.inGain);
-  engine.setGlobal('masterVol', settings.masterVol);
-  for (const k of ['bpm', 'beats', 'vol', 'countIn', 'quant', 'bars']) engine.setMet(k, settings.met[k]);
-  demo = new DemoSynth(engine.ctx, engine.inputBus);
+  applyEngineSettings();
 
   buildUI();
   splash.classList.add('gone');
@@ -88,6 +84,33 @@ async function boot(withMic) {
   store.requestPersistence();
   keepAwake();
   requestAnimationFrame(frame);
+}
+
+/** Vie tallennetut asetukset äänimoottoriin (käynnistys ja uudelleenkäynnistys). */
+function applyEngineSettings() {
+  engine.setLatencySeconds(settings.latencyMs / 1000);
+  engine.setGlobal('monitor', settings.monitor ? 1 : 0);
+  engine.setGlobal('inGain', settings.inGain);
+  engine.setGlobal('masterVol', settings.masterVol);
+  for (const k of ['bpm', 'beats', 'vol', 'countIn', 'quant', 'bars']) engine.setMet(k, settings.met[k]);
+  demo = new DemoSynth(engine.ctx, engine.inputBus);
+}
+
+/** Rakenna äänimoottori uudelleen nykyiselle äänireitille; loopit säilyvät. */
+async function restartAudio() {
+  toast('wait', 'Käynnistetään ääni uudelleen');
+  try {
+    const res = await engine.restart();
+    applyEngineSettings();
+    if (metOn) engine.setMet('on', true);
+    for (const tv of tracks) tv.applyParams(tv.params);
+    if (res.micError) toast('alert', 'Sisääntuloa ei saatu käyttöön', 'warn', 2400);
+    else toast('check', 'Ääni käynnistetty: ' + (engine.inputLabel || 'ei sisääntuloa'), 'ok');
+  } catch (e) {
+    console.error(e);
+    toast('alert', 'Uudelleenkäynnistys epäonnistui', 'warn', 2400);
+  }
+  if (inputSheetRefresh) inputSheetRefresh();
 }
 
 // ------------------------------------------------------- käyttöliittymä
@@ -369,28 +392,54 @@ function openInput() {
         : engine.inputLost ? `Irrotettu: ${engine.inputLabel || 'laite'}. Kytke uudelleen tai valitse toinen.`
         : 'Käytössä: ' + (engine.inputLabel || 'oletuslaite');
     };
-    // Signaali ja vianetsintä: näkyy heti, tuleeko laitteesta ääntä.
-    const level = h('div', { class: 'meter lg', 'aria-label': 'Sisääntulon taso' }, h('i'));
+    // Signaali ja vianetsintä: laitteen kanavat suoraan virrasta + taso looperiin.
+    const meterW = (p) => Math.min(100, Math.max(0, (20 * Math.log10(Math.max(p, 1e-5)) + 60) / 60 * 100)).toFixed(1) + '%';
+    const level = h('div', { class: 'meter lg', 'aria-label': 'Taso looperiin' }, h('i'));
     const levelDb = h('span', { class: 'val' }, '');
+    const chans = h('div', { class: 'chans', 'aria-label': 'Laitteen kanavat' });
+    const chanSel = h('div', { class: 'stack' });
     const info = h('p', { class: 'diag' });
     const noSignal = h('div', { class: 'nosignal', hidden: true },
-      h('p', { class: 'hint' }, 'Laitteesta ei tule ääntä. Kokeile järjestyksessä:'),
+      h('p', { class: 'hint' }, 'Looperiin ei tule ääntä. Kokeile järjestyksessä:'),
       h('ol', { class: 'hint' },
         h('li', {}, 'Soita syntikalla ja nosta sen äänenvoimakkuutta. Tarkista myös Tulotaso alempana.'),
-        h('li', {}, 'Paina Yhdistä uudelleen.'),
-        h('li', {}, 'Paina Käynnistä ääni uudelleen. Sovellus avautuu uudestaan ja ottaa laitteen käyttöön alusta. Tallenna loopit ensin.'),
-        h('li', {}, 'Irrota ja kytke kaapeli, ja käynnistä sovellus uudelleen syntikka kytkettynä.')),
+        h('li', {}, 'Jos laitteen kanavamittarit liikkuvat mutta Looperiin-mittari ei, valitse kanavapari, jossa ääni on.'),
+        h('li', {}, 'Jos mikään mittari ei liiku, paina Käynnistä ääni uudelleen. Loopit säilyvät.'),
+        h('li', {}, 'Irrota ja kytke kaapeli, valitse laite uudelleen ja käynnistä ääni uudelleen.')),
     );
+    let chanCount = 0;
+    const buildChans = (n) => {
+      chanCount = n;
+      chans.innerHTML = '';
+      for (let c = 0; c < n; c++) chans.append(h('div', { class: 'chan' }, h('span', {}, String(c + 1)), h('div', { class: 'meter' }, h('i'))));
+      chanSel.innerHTML = '';
+      if (n > 2) {
+        const opts = [{ value: -1, name: 'Kanavat automaattisesti', label: 'Auto' }];
+        for (let k = 0; k < Math.min(8, n); k += 2) opts.push({ value: k, name: `Kanavat ${k + 1}–${k + 2}`, label: `${k + 1}–${k + 2}` });
+        chanSel.append(
+          h('p', { class: 'hint' }, 'Laitteessa on useita kanavia. Valitse pari, jossa syntikan ääni kulkee.'),
+          segmented(opts, settings.inCh, (v) => { settings.inCh = v; engine.setInputChannels(v); saveSettings(); }),
+        );
+      }
+    };
     let peak = 0, silentFor = 0;
+    const chPeaks = new Float32Array(8);
     const tick = setInterval(() => {
       const p = lastState ? lastState.inPeak : 0;
       peak = Math.max(p, peak * 0.85);
       const db = 20 * Math.log10(Math.max(peak, 1e-5));
-      level.firstElementChild.style.width = Math.min(100, Math.max(0, (db + 60) / 60 * 100)).toFixed(1) + '%';
+      level.firstElementChild.style.width = meterW(peak);
       levelDb.textContent = peak > 1e-5 ? db.toFixed(0) + ' dB' : '−∞';
       silentFor = p > 1e-4 ? 0 : silentFor + 0.1;
       noSignal.hidden = !(engine.hasMic && silentFor > 4);
       const s = engine.inputInfo();
+      const n = engine.hasMic ? Math.max(2, Math.min(8, s.channelCount || 2)) : 0;
+      if (n !== chanCount) buildChans(n);
+      engine.channelLevels(n).forEach((v, c) => {
+        chPeaks[c] = Math.max(v, chPeaks[c] * 0.85);
+        const bar = chans.children[c] && chans.children[c].querySelector('i');
+        if (bar) bar.style.width = meterW(chPeaks[c]);
+      });
       const ctxTxt = { running: 'käynnissä', suspended: 'pysähtynyt', interrupted: 'keskeytetty' }[s.ctxState] || s.ctxState;
       info.textContent = [
         s.sampleRate ? `Laite ${s.sampleRate} Hz` : null,
@@ -403,9 +452,11 @@ function openInput() {
     inputSheetRefresh = render;
     sheet.onClose = () => { inputSheetRefresh = null; clearInterval(tick); };
 
-    const restartBtn = hasContent()
-      ? holdButton('refresh', 'Pidä pohjassa: käynnistä ääni uudelleen', () => location.reload(), { cls: 'btn icon', label: 'Käynnistä ääni uudelleen (pidä)' })
-      : iconBtn('refresh', 'Käynnistä ääni uudelleen', () => location.reload(), 'btn icon', 'Käynnistä ääni uudelleen');
+    const restartBtn = iconBtn('refresh', 'Käynnistä ääni uudelleen (loopit säilyvät)', async () => {
+      restartBtn.disabled = true;
+      await restartAudio();
+      restartBtn.disabled = false;
+    }, 'btn icon', 'Käynnistä ääni uudelleen');
 
     body.append(
       section('input', 'Laite'),
@@ -416,7 +467,12 @@ function openInput() {
         iconBtn('input', 'Yhdistä valittu laite uudelleen', () => {
           engine.listInputs().then((l) => selectInput(l.find((d) => d.deviceId === engine.inputDeviceId || d.label === engine.inputLabel) || null));
         }, 'btn icon', 'Yhdistä uudelleen')),
-      h('div', { class: 'field' }, h('span', { class: 'f-ico', html: icons.gain }), h('span', { class: 'f-name' }, 'Signaali'), levelDb, level),
+      h('hr'),
+      section('gain', 'Signaali'),
+      h('p', { class: 'hint' }, 'Laitteen kanavat (suoraan laitteelta):'),
+      chans,
+      chanSel,
+      h('div', { class: 'field' }, h('span', { class: 'f-ico', html: icons.loop }), h('span', { class: 'f-name' }, 'Looperiin'), levelDb, level),
       info,
       noSignal,
       h('div', { class: 'row' }, restartBtn),
