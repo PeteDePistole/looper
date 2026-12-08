@@ -1,0 +1,782 @@
+/*
+ * Loopper – äänimoottori (AudioWorklet, äänisäie).
+ *
+ * Aikakäsitteet:
+ *  - kello c = currentFrame + näyte lohkossa. Toisto lasketaan kellosta.
+ *  - musiikillinen aika m = c - latency. Sisääntulo, joka saapuu kellolla c,
+ *    kuuluu hetkeen m (soittaja soitti sen kuulemansa toiston tahtiin).
+ *    Kaikki kirjoitus (nauhoitus, dubbaus) tehdään musiikillisessa ajassa.
+ *
+ * Raidan toistoindeksi: idx = mod(c - start, len).
+ * Tahdissa olevan raidan pituus on master-jakson kerrannainen, joten se pysyy
+ * tahdissa vaikka nauhoitus alkaisi keskeltä jaksoa.
+ *
+ * Metronomi soi kellossa c (soittaja kuulee sen samaan aikaan kuin toiston).
+ * Ennen ensimmäistä looppia tempo tulee asetuksesta; kun loop on olemassa,
+ * iskut jaetaan tasan loopin pituudelle, jolloin naksu ei koskaan ajelehdi.
+ * Naksu menee vain ulostuloon: sitä ei nauhoiteta eikä viedä.
+ */
+
+const DEFAULT_TRACKS = 2;   // raitamäärä tulee pääsäikeeltä (processorOptions.tracks)
+const MAX_SEC = 40;          // pisin yksittäinen nauhoitus
+const XFADE_SEC = 0.008;     // loop-sauman ristihäivytys
+const RAMP_SEC = 0.006;      // äänenvoimakkuus- ja dubbausrampit
+const MULTS = [0.25, 0.5, 1, 2, 3, 4, 6, 8];
+const UNDO_MAX = 3;
+const SPARE_MAX = 1;
+const BINS = 192;            // aaltomuodon resoluutio
+const PEAK_STEP = 32768;     // näytettä / lohko huippujen laskennassa
+const DUMP_STEP = 262144;    // näytettä / lohko viennissä
+
+const ST = { EMPTY: 0, REC: 1, CLOSING: 2, PLAY: 3, DUB: 4, STOP: 5 };
+const TRACK_PARAMS = new Set(['vol', 'pan', 'mute', 'solo', 'layers', 'sync']);
+const GLOBAL_PARAMS = new Set(['monitor', 'inGain', 'latency', 'masterVol']);
+const MET_PARAMS = new Set(['on', 'bpm', 'beats', 'vol', 'countIn', 'quant', 'bars']);
+
+const mod = (a, n) => { const r = a % n; return r < 0 ? r + n : r; };
+
+function softClip(x) {
+  const a = x < 0 ? -x : x;
+  if (a <= 0.8) return x;
+  const y = 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2);
+  return x < 0 ? -y : y;
+}
+
+class Track {
+  constructor(i) {
+    this.i = i;
+    this.vol = 0.8; this.pan = 0; this.mute = false; this.solo = false;
+    this.layers = 0.92; this.sync = true;
+    this.g = 0;
+    this.peaks = new Float32Array(BINS);
+    this.reset();
+  }
+  reset() {
+    this.state = ST.EMPTY;
+    this.l = null; this.r = null; this.len = 0; this.start = 0;
+    this.playing = false; this.playFrom = 0;
+    this.rec = null;
+    this.dubFrom = Infinity; this.dubUntil = Infinity; this.dubG = 0;
+    this.undo = []; this.redo = []; this.spares = [];
+    this.allocPending = 0;
+    this.peaks.fill(0); this.peakBin = -1; this.peakJob = null; this.peaksDirty = true;
+  }
+}
+
+class LooperProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const opts = (options && options.processorOptions) || {};
+    const numTracks = Math.max(1, Math.min(16, opts.tracks || DEFAULT_TRACKS));
+    this.maxLen = Math.floor(MAX_SEC * sampleRate);
+    this.xN = Math.max(64, Math.floor(XFADE_SEC * sampleRate));
+    this.rampK = 1 - Math.exp(-1 / (RAMP_SEC * sampleRate));
+    this.scratch = [0, 1].map(() => ({
+      l: new Float32Array(this.maxLen), r: new Float32Array(this.maxLen), busy: false,
+    }));
+    this.tracks = Array.from({ length: numTracks }, (_, i) => new Track(i));
+    this.master = 0; this.masterTrack = -1;
+    this.latency = Math.round(0.02 * sampleRate);
+    this.monitor = 1; this.monG = 1; this.inGain = 1; this.masterVol = 0.9;
+    this.inPeak = 0; this.outPeak = 0;
+    this.postEvery = Math.floor(sampleRate / 30); this.postAcc = 0;
+    this.tmpL = new Float32Array(128); this.tmpR = new Float32Array(128);
+    this.cal = null; this.dump = null;
+    // metronomi: origin = iskun 1 kello ennen looppia; gridStart/loopBeats loopin aikana
+    // bars > 0: ensimmäisen loopin pituus on kiinteä (tahteina), nauhoitus sulkeutuu itse
+    this.met = { on: false, bpm: 120, beats: 4, vol: 0.6, countIn: true, quant: true, bars: 0, origin: 0 };
+    this.gridStart = 0; this.loopBeats = 0;
+    this.port.onmessage = (e) => this.onMessage(e.data);
+  }
+
+  // ---------------------------------------------------------------- viestit
+  onMessage(d) {
+    const c = currentFrame;
+    const t = d.track != null ? this.tracks[d.track] : null;
+    switch (d.type) {
+      case 'tap': if (t) this.tap(t, c); break;
+      case 'stop': if (t) this.stopTrack(t, c); break;
+      case 'play': if (t && t.state === ST.STOP) this.playTrack(t, c); break;
+      case 'clear': if (t) this.clearTrack(t); break;
+      case 'remove': if (t) this.removeTrack(t); break;
+      case 'undo': if (t) this.undoTrack(t); break;
+      case 'redo': if (t) this.redoTrack(t); break;
+      case 'param': if (t && TRACK_PARAMS.has(d.key)) t[d.key] = d.value; break;
+      case 'global': if (GLOBAL_PARAMS.has(d.key)) this[d.key] = d.value; break;
+      case 'met': this.setMet(d.key, d.value, c); break;
+      case 'stopAll':
+        for (const x of this.tracks) {
+          if (x.state === ST.PLAY || x.state === ST.DUB || x.state === ST.REC || x.state === ST.CLOSING) this.stopTrack(x, c);
+        }
+        break;
+      case 'playAll':
+        for (const x of this.tracks) if (x.state === ST.STOP) this.playTrack(x, c);
+        break;
+      case 'clearAll': for (const x of this.tracks) this.clearTrack(x); break;
+      case 'buffers': if (t) this.receiveBuffers(t, d); break;
+      case 'load': this.load(d); break;
+      case 'dump': this.startDump(d.id); break;
+      case 'calibrate': this.startCal(c); break;
+    }
+    this.postAcc = this.postEvery; // päivitä käyttöliittymä heti
+  }
+
+  notice(code) { this.port.postMessage({ type: 'notice', code }); }
+
+  isSynced(t) { return t.sync || t.i === this.masterTrack; }
+
+  // ------------------------------------------------------- raidan tilakone
+  tap(t, c) {
+    switch (t.state) {
+      case ST.EMPTY: this.startRec(t, c); break;
+      case ST.REC: this.closeRec(t, c, false); break;
+      case ST.CLOSING: break;
+      case ST.PLAY: if (!t.rec) this.startDub(t, c); break;
+      case ST.DUB: this.stopDub(t, c); break;
+      case ST.STOP: this.playTrack(t, c); break;
+    }
+  }
+
+  stopOtherWriters(except, c) {
+    for (const x of this.tracks) {
+      if (x === except) continue;
+      if (x.state === ST.REC) this.closeRec(x, c, true);
+      else if (x.state === ST.DUB) this.stopDub(x, c);
+      else if (x.state === ST.CLOSING && x.rec) this.cutExtension(x, c);
+    }
+  }
+
+  startRec(t, c) {
+    // Ensimmäinen raita määrittää loopin pituuden: muut odottavat sitä.
+    if (!this.master && t.i !== 0 && this.tracks[0].state !== ST.REC) { this.notice('first'); return; }
+    const sc = this.scratch.find((s) => !s.busy);
+    if (!sc) { this.notice('busy'); return; }
+    this.stopOtherWriters(t, c);
+    sc.busy = true;
+    t.reset();
+    let start = c, fixedLen = 0;
+    if (!this.master) {
+      // Ensimmäinen loop: isku 1 osuu napautukseen,
+      // esilaskennassa nauhoitus alkaa vasta yhden tahdin päästä.
+      this.met.origin = c;
+      if (this.met.on && this.met.countIn) start = c + Math.round(this.barLen());
+      fixedLen = this.fixedLen();
+    }
+    t.rec = { sc, start, end: Infinity, stopIdx: Infinity, written: 0, done: false, fixedLen };
+    t.state = ST.REC;
+  }
+
+  // ------------------------------------------------------------ metronomi
+  beatLen() { return 60 / this.met.bpm * sampleRate; }
+  barLen() { return this.beatLen() * this.met.beats; }
+
+  /** Kiinteä pituus näytteinä (0 = vapaa). Tahteja vähennetään, jos ei mahdu. */
+  maxBars() { return Math.max(1, Math.floor((this.maxLen - this.xN - this.latency - 2048) / this.barLen())); }
+  fixedLen() {
+    if (!this.met.bars) return 0;
+    const k = Math.min(this.met.bars, this.maxBars());
+    return Math.max(8, Math.round(k * this.barLen() / 8) * 8);
+  }
+
+  /** Iskut loopissa: tallennettu luku tai lähin tempoon sopiva. */
+  gridBeats() {
+    return this.loopBeats || Math.max(1, Math.round(this.master / this.beatLen()));
+  }
+
+  setMet(key, v, c) {
+    const m = this.met;
+    if (key === 'loopBeats') {
+      if (this.master) this.loopBeats = Math.max(1, Math.min(128, Math.round(v)));
+      return;
+    }
+    if (!MET_PARAMS.has(key)) return;
+    if (key === 'bpm') {
+      v = Math.max(30, Math.min(300, v));
+      // säilytä iskun vaihe, ettei naksu hyppää tempoa säädettäessä
+      const pos = (c - m.origin) / this.beatLen();
+      m.bpm = v;
+      m.origin = c - pos * this.beatLen();
+      return;
+    }
+    if (key === 'beats') v = Math.max(1, Math.min(12, Math.round(v)));
+    if (key === 'bars') v = Math.max(0, Math.min(64, Math.round(v)));
+    if (key === 'on' && v && !m.on) m.origin = c;
+    m[key] = v;
+  }
+
+  renderClick(out, c0, n) {
+    const m = this.met;
+    const len = Math.round(0.03 * sampleRate);
+    const dec = 0.0045 * sampleRate;
+    let P, L = 0, ref;
+    if (this.master) { L = this.master; P = L / this.gridBeats(); ref = this.gridStart; }
+    else { P = this.beatLen(); ref = m.origin; }
+    for (let s = 0; s < n; s++) {
+      let rel = c0 + s - ref;
+      if (L) rel = mod(rel, L); else if (rel < 0) continue;
+      const b = Math.floor(rel / P);
+      const ph = rel - b * P;
+      if (ph >= len) continue;
+      const acc = b % m.beats === 0;
+      const f = acc ? 1760 : 1175;
+      const v = Math.sin(2 * Math.PI * f * ph / sampleRate) * Math.exp(-ph / dec) * m.vol * (acc ? 0.5 : 0.32);
+      out[s] += v;
+    }
+  }
+
+  metState(c) {
+    const m = this.met;
+    let bpm = m.bpm, beat = -1, ci = 0;
+    if (this.master) {
+      const nb = this.gridBeats();
+      bpm = 60 * sampleRate * nb / this.master;
+      beat = Math.floor(mod(c - this.gridStart, this.master) / (this.master / nb)) % m.beats;
+    } else if (m.on && c >= m.origin) {
+      beat = Math.floor((c - m.origin) / this.beatLen()) % m.beats;
+    }
+    const t0 = this.tracks[0];
+    if (t0.state === ST.REC && t0.rec && t0.rec.start > c) ci = Math.ceil((t0.rec.start - c) / this.beatLen());
+    return {
+      on: m.on, bpm, beats: m.beats, beat, ci, nb: this.master ? this.gridBeats() : 0, fixed: !!this.loopBeats,
+      bars: m.bars ? Math.min(m.bars, this.maxBars()) : 0, maxBars: this.maxBars(),
+    };
+  }
+
+  chooseLength(t, R) {
+    const X = this.xN;
+    if (!this.master) {                          // ensimmäinen raita = master
+      this.pendingBeats = 0;
+      const F = t.rec && t.rec.fixedLen;
+      if (F) {                                   // kiinteä pituus
+        this.pendingBeats = Math.round(F / this.beatLen());
+        return F;
+      }
+      if (this.met.on && this.met.quant) {
+        // pyöristys kokonaisiin tahteihin
+        const bar = this.barLen();
+        let k = Math.max(1, Math.round(R / bar));
+        while (k > 1 && k * bar + X >= this.maxLen) k--;
+        this.pendingBeats = k * this.met.beats;
+        return Math.max(8, Math.round(k * bar / 8) * 8);
+      }
+      return R - (R % 8);
+    }
+    if (!this.isSynced(t)) return R;
+    let best = R, bestD = Infinity;
+    for (const k of MULTS) {
+      const L = Math.round(this.master * k);
+      if (L < 0.05 * sampleRate) continue;
+      if (L + X >= this.maxLen) continue;
+      const dist = Math.abs(L - R);
+      if (dist < bestD) { bestD = dist; best = L; }
+    }
+    return best;
+  }
+
+  closeRec(t, c, byOther) {
+    const r = t.rec;
+    if (!r) return;
+    const R = c - r.start;
+    if (R < 0.15 * sampleRate) {               // liian lyhyt: hylätään
+      r.sc.busy = false;
+      t.reset();
+      this.updateMaster();
+      return;
+    }
+    const X = this.xN;
+    const L = this.chooseLength(t, R);
+    t.len = L;
+    t.start = r.start;
+    t.playing = true;
+    if (L > R && !byOther) {
+      // nauhoitus jatkuu automaattisesti jakson loppuun
+      r.end = r.start + L;
+      t.playFrom = r.start + L;
+      t.state = ST.CLOSING;
+    } else {
+      // lähes osuma → tarkka sauma ristihäivytyksellä
+      r.end = (R >= L && R - L < 2 * X) ? r.start + L : c;
+      t.playFrom = c;
+      t.state = ST.PLAY;
+    }
+    r.stopIdx = (r.end - r.start) + X;
+    if (!this.master) {
+      this.master = L; this.masterTrack = t.i;
+      this.gridStart = r.start; this.loopBeats = this.pendingBeats || 0;
+    }
+    this.requestBuffers(t, 2);
+  }
+
+  cutExtension(t, c) {
+    const r = t.rec;
+    const E = c - r.start;
+    if (E < t.len) {
+      r.end = c;
+      r.stopIdx = Math.max(r.written, E + this.xN);
+    }
+  }
+
+  startDub(t, c) {
+    if (!t.l || t.rec) return;
+    this.stopOtherWriters(t, c);
+    // tilannekuva kumoamista varten
+    const snap = t.spares.pop() || { l: new Float32Array(t.len), r: new Float32Array(t.len) };
+    snap.l.set(t.l); snap.r.set(t.r);
+    t.undo.push(snap);
+    if (t.undo.length > UNDO_MAX) this.recycle(t, t.undo.shift());
+    while (t.redo.length) this.recycle(t, t.redo.pop());
+    if (t.spares.length < SPARE_MAX) this.requestBuffers(t, 1);
+    t.dubFrom = c; t.dubUntil = Infinity;
+    t.state = ST.DUB;
+  }
+
+  stopDub(t, c) {
+    if (t.state !== ST.DUB) return;
+    t.dubUntil = c;
+    t.state = ST.PLAY;
+  }
+
+  stopTrack(t, c) {
+    if (t.state === ST.REC) this.closeRec(t, c, true);
+    if (t.state === ST.EMPTY) return;
+    if (t.state === ST.DUB) this.stopDub(t, c);
+    if (t.state === ST.CLOSING && t.rec) this.cutExtension(t, c);
+    t.playing = false;
+    t.state = ST.STOP;
+  }
+
+  playTrack(t, c) {
+    if (!t.len) return;
+    if (!this.isSynced(t)) t.start = c;      // vapaa raita alkaa alusta
+    t.playing = true;
+    t.playFrom = c;
+    t.state = ST.PLAY;
+  }
+
+  clearTrack(t) {
+    if (t.rec) t.rec.sc.busy = false;
+    t.reset();
+    if (t.i === this.masterTrack) this.masterTrack = -1;
+    this.updateMaster();
+  }
+
+  /** Poista raita: tyhjennä se, siirrä seuraavat raidat yhden ylemmäs ja lisää tyhjä loppuun. */
+  removeTrack(t) {
+    this.clearTrack(t);
+    const k = t.i;
+    this.tracks.splice(k, 1);
+    this.tracks.push(new Track(0));
+    this.tracks.forEach((x, j) => { x.i = j; });
+    if (this.masterTrack > k) this.masterTrack--;
+    // matkalla olevat puskurit osoittavat vanhoihin indekseihin: pyydetään uudet
+    for (const x of this.tracks) {
+      x.allocPending = 0;
+      if (x.len && !x.spares.length) this.requestBuffers(x, x.rec ? 2 : 1);
+    }
+    this.updateMaster();
+  }
+
+  updateMaster() {
+    if (this.master && this.tracks.every((x) => x.state === ST.EMPTY)) {
+      this.master = 0; this.masterTrack = -1; this.loopBeats = 0;
+      this.met.origin = currentFrame;
+    }
+  }
+
+  undoTrack(t) {
+    if (t.rec || !t.l) return;
+    if (t.state === ST.DUB) { t.dubFrom = Infinity; t.dubG = 0; t.state = ST.PLAY; }
+    const prev = t.undo.pop();
+    if (!prev) return;
+    t.redo.push({ l: t.l, r: t.r });
+    t.l = prev.l; t.r = prev.r;
+    this.startPeakJob(t);
+  }
+
+  redoTrack(t) {
+    if (t.rec || !t.l || t.state === ST.DUB) return;
+    const next = t.redo.pop();
+    if (!next) return;
+    t.undo.push({ l: t.l, r: t.r });
+    t.l = next.l; t.r = next.r;
+    this.startPeakJob(t);
+  }
+
+  recycle(t, buf) {
+    if (buf && buf.l.length === t.len && t.spares.length < SPARE_MAX) t.spares.push(buf);
+  }
+
+  // ------------------------------------------- puskurit pääsäikeeltä
+  requestBuffers(t, n) {
+    if (t.allocPending > 0) return;
+    t.allocPending = n;
+    this.port.postMessage({ type: 'alloc', track: t.i, len: t.len, n });
+  }
+
+  receiveBuffers(t, d) {
+    t.allocPending = 0;
+    if (d.len !== t.len) return;
+    for (const b of d.bufs) t.spares.push(b);
+  }
+
+  finalize(t) {
+    const r = t.rec;
+    const buf = t.spares.pop();
+    if (!buf) return false;
+    const L = t.len, X = this.xN, sc = r.sc;
+    const E = r.end - r.start;
+    const W = r.written;
+    const head = Math.min(L, E, W);
+    buf.l.set(sc.l.subarray(0, head)); buf.r.set(sc.r.subarray(0, head));
+    if (head < L) { buf.l.fill(0, head); buf.r.fill(0, head); }
+    // jakson yli mennyt soitto taitetaan alkuun
+    for (let j = L, end = Math.min(E, W); j < end; j++) {
+      const k = j % L;
+      buf.l[k] += sc.l[j]; buf.r[k] += sc.r[j];
+    }
+    // häntä: ristihäivytys sauman yli
+    for (let j = E, end = Math.min(E + X, W); j < end; j++) {
+      const p = (j - E) / X;
+      const fo = Math.cos(p * Math.PI * 0.5);
+      const k = j % L;
+      if (E === L) {
+        const fi = Math.sin(p * Math.PI * 0.5);
+        buf.l[k] = buf.l[k] * fi + sc.l[j] * fo;
+        buf.r[k] = buf.r[k] * fi + sc.r[j] * fo;
+      } else {
+        buf.l[k] += sc.l[j] * fo;
+        buf.r[k] += sc.r[j] * fo;
+      }
+    }
+    t.l = buf.l; t.r = buf.r;
+    sc.busy = false;
+    t.rec = null;
+    this.startPeakJob(t);
+    if (t.spares.length < SPARE_MAX) this.requestBuffers(t, 1);
+    return true;
+  }
+
+  // ---------------------------------------------------------- aaltomuoto
+  startPeakJob(t) { t.peakJob = { pos: 0, bin: -1 }; }
+
+  stepPeakJob(t) {
+    const j = t.peakJob, L = t.len;
+    if (!t.l || !L) { t.peakJob = null; return; }
+    const end = Math.min(L, j.pos + PEAK_STEP);
+    const pk = t.peaks, l = t.l, r = t.r;
+    for (let x = j.pos; x < end; x++) {
+      const b = (x * BINS / L) | 0;
+      if (b !== j.bin) { j.bin = b; pk[b] = 0; }
+      const a = Math.max(Math.abs(l[x]), Math.abs(r[x]));
+      if (a > pk[b]) pk[b] = a;
+    }
+    j.pos = end;
+    t.peaksDirty = true;
+    if (end >= L) t.peakJob = null;
+  }
+
+  // ------------------------------------------------------ tallennus/lataus
+  load(d) {
+    for (const x of this.tracks) this.clearTrack(x);
+    const c = currentFrame;
+    for (const tr of d.tracks) {
+      const t = this.tracks[tr.i];
+      if (!t) continue;
+      t.l = tr.l; t.r = tr.r; t.len = tr.len;
+      t.start = c - tr.phase;
+      t.state = ST.STOP; t.playing = false;
+      for (const k of TRACK_PARAMS) if (tr[k] !== undefined) t[k] = tr[k];
+      this.startPeakJob(t);
+      this.requestBuffers(t, 1);
+    }
+    this.master = d.master || 0;
+    this.masterTrack = d.masterTrack != null ? d.masterTrack : -1;
+    const ref = this.tracks[this.masterTrack] && this.tracks[this.masterTrack].len
+      ? this.tracks[this.masterTrack] : this.tracks.find((x) => x.len);
+    this.gridStart = ref ? ref.start : c;
+    this.loopBeats = d.loopBeats || 0;
+    this.updateMaster();
+  }
+
+  startDump(id) {
+    const c = currentFrame;
+    const list = [];
+    const tracks = [];
+    for (const t of this.tracks) {
+      if (!t.l || t.rec || !t.len) continue;
+      list.push(t.i);
+      tracks.push({
+        i: t.i, len: t.len, phase: mod(c - t.start, t.len),
+        vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, layers: t.layers, sync: t.sync,
+      });
+    }
+    this.port.postMessage({
+      type: 'dumpStart', id, sr: sampleRate, master: this.master, masterTrack: this.masterTrack,
+      loopBeats: this.loopBeats, tracks,
+    });
+    this.dump = { id, list, ti: 0, pos: 0 };
+    if (!list.length) this.finishDump();
+  }
+
+  stepDump() {
+    const dmp = this.dump;
+    const t = this.tracks[dmp.list[dmp.ti]];
+    if (!t.l) { this.port.postMessage({ type: 'dumpError', id: dmp.id }); this.dump = null; return; }
+    const end = Math.min(t.len, dmp.pos + DUMP_STEP);
+    const l = t.l.slice(dmp.pos, end), r = t.r.slice(dmp.pos, end);
+    this.port.postMessage({ type: 'dumpChunk', id: dmp.id, track: t.i, pos: dmp.pos, l, r }, [l.buffer, r.buffer]);
+    dmp.pos = end;
+    if (end >= t.len) { dmp.ti++; dmp.pos = 0; }
+    if (dmp.ti >= dmp.list.length) this.finishDump();
+  }
+
+  finishDump() {
+    this.port.postMessage({ type: 'dumpEnd', id: this.dump.id });
+    this.dump = null;
+  }
+
+  // ------------------------------------------------------------ kalibrointi
+  startCal(c) {
+    const I = Math.round(0.5 * sampleRate);
+    this.cal = {
+      start: c + Math.round(0.5 * sampleRate), interval: I, count: 10, skip: 2,
+      onsets: [], hold: 0,
+    };
+  }
+
+  processCal(oL, oR, iL, iR, c0, n) {
+    const cal = this.cal;
+    const clickLen = Math.round(0.03 * sampleRate);
+    const thr = 0.06;
+    for (let s = 0; s < n; s++) {
+      const c = c0 + s;
+      const rel = c - cal.start;
+      if (rel >= 0) {
+        const k = Math.floor(rel / cal.interval);
+        const ph = rel - k * cal.interval;
+        if (k < cal.count && ph < clickLen) {
+          const f = k < cal.skip ? 1000 : 1500;
+          const v = Math.sin(2 * Math.PI * f * ph / sampleRate) * Math.exp(-ph / (0.005 * sampleRate)) * 0.6;
+          oL[s] += v; oR[s] += v;
+        }
+      }
+      if (cal.hold > 0) { cal.hold--; continue; }
+      const a = Math.max(Math.abs(iL[s]), Math.abs(iR[s]));
+      if (a > thr && rel > -0.1 * sampleRate) {
+        cal.onsets.push(c);
+        cal.hold = Math.round(0.3 * sampleRate);
+      }
+    }
+    const endAt = cal.start + cal.count * cal.interval + Math.round(0.4 * sampleRate);
+    if (c0 + n >= endAt) this.finishCal();
+  }
+
+  finishCal() {
+    const cal = this.cal;
+    this.cal = null;
+    const I = cal.interval;
+    const offs = [];
+    for (const o of cal.onsets) {
+      const k = Math.floor((o - cal.start + 0.2 * I) / I);
+      if (k < cal.skip || k >= cal.count) continue;
+      offs.push(o - (cal.start + k * I));
+    }
+    offs.sort((a, b) => a - b);
+    const ok = offs.length >= 4;
+    const med = ok ? offs[offs.length >> 1] : 0;
+    const spread = ok ? offs[offs.length - 1 - (offs.length >> 2)] - offs[offs.length >> 2] : 0;
+    this.port.postMessage({
+      type: 'cal', ok, samples: Math.max(0, med), n: offs.length,
+      spreadMs: spread / sampleRate * 1000,
+    });
+  }
+
+  // -------------------------------------------------------------- toisto
+  renderTrack(t, oL, oR, c0, n, anySolo) {
+    const L = t.len;
+    if (!L) return;
+    const audible = t.playing && !t.mute && (!anySolo || t.solo);
+    const target = audible ? t.vol : 0;
+    if (target === 0 && t.g < 1e-5) { t.g = 0; return; }
+    const src = t.rec ? t.rec.sc : t;
+    const valid = t.rec ? t.rec.written : L;
+    const sl = src.l, sr = src.r;
+    if (!sl) return;
+    const gl = t.pan > 0 ? 1 - t.pan : 1;
+    const gr = t.pan < 0 ? 1 + t.pan : 1;
+    const k = this.rampK;
+    let idx = mod(c0 - t.start, L);
+    let g = t.g;
+    for (let s = 0; s < n; s++, idx++) {
+      if (idx >= L) idx -= L;
+      if (c0 + s < t.playFrom) continue;
+      g += (target - g) * k;
+      if (idx < valid) {
+        oL[s] += sl[idx] * g * gl;
+        oR[s] += sr[idx] * g * gr;
+      }
+    }
+    t.g = g;
+  }
+
+  // ----------------------------------------------- nauhoitus ja dubbaus
+  writeTrack(t, iL, iR, c0, n) {
+    const D = this.latency;
+    const r = t.rec;
+    if (r && !r.done) {
+      const sl = r.sc.l, sr = r.sc.r;
+      for (let s = 0; s < n; s++) {
+        const idx = c0 + s - D - r.start;
+        if (idx < 0) continue;
+        if (idx >= r.stopIdx || idx >= this.maxLen) { r.done = true; break; }
+        sl[idx] = iL[s]; sr[idx] = iR[s];
+        r.written = idx + 1;
+      }
+    }
+    if (t.dubFrom !== Infinity && t.l && !r) {
+      const L = t.len, fb = t.layers, k = this.rampK;
+      const l = t.l, rr = t.r, pk = t.peaks;
+      let g = t.dubG;
+      let finished = false;
+      for (let s = 0; s < n; s++) {
+        const m = c0 + s - D;
+        const active = m >= t.dubFrom && m < t.dubUntil;
+        g += ((active ? 1 : 0) - g) * k;
+        if (!active && g < 1e-4) {
+          if (m >= t.dubUntil) { finished = true; break; }
+          continue;
+        }
+        const idx = mod(m - t.start, L);
+        const keep = 1 - g * (1 - fb);
+        const vl = l[idx] * keep + iL[s] * g;
+        const vr = rr[idx] * keep + iR[s] * g;
+        l[idx] = vl; rr[idx] = vr;
+        const b = (idx * BINS / L) | 0;
+        if (b !== t.peakBin) { t.peakBin = b; pk[b] = 0; }
+        const a = Math.max(Math.abs(vl), Math.abs(vr));
+        if (a > pk[b]) pk[b] = a;
+      }
+      t.dubG = finished ? 0 : g;
+      if (finished) { t.dubFrom = Infinity; t.dubUntil = Infinity; t.peakBin = -1; }
+      t.peaksDirty = true;
+    }
+  }
+
+  // ------------------------------------------------------------- process
+  process(inputs, outputs) {
+    const out = outputs[0];
+    const oL = out[0], oR = out[1] || out[0];
+    const n = oL.length;
+    const c0 = currentFrame;
+    if (this.tmpL.length !== n) { this.tmpL = new Float32Array(n); this.tmpR = new Float32Array(n); }
+    const iL = this.tmpL, iR = this.tmpR;
+    const inp = inputs[0];
+    const srcL = inp && inp.length ? inp[0] : null;
+    const srcR = inp && inp.length > 1 ? inp[1] : srcL;
+    const ig = this.inGain;
+    let pk = 0;
+    for (let s = 0; s < n; s++) {
+      const l = srcL ? srcL[s] * ig : 0;
+      const r = srcR ? srcR[s] * ig : 0;
+      iL[s] = l; iR[s] = r;
+      const a = Math.max(Math.abs(l), Math.abs(r));
+      if (a > pk) pk = a;
+    }
+    if (pk > this.inPeak) this.inPeak = pk;
+
+    oL.fill(0); if (oR !== oL) oR.fill(0);
+
+    // monitorointi
+    const mt = this.monitor ? 1 : 0, k = this.rampK;
+    let mg = this.monG;
+    if (mt || mg > 1e-5) {
+      for (let s = 0; s < n; s++) {
+        mg += (mt - mg) * k;
+        oL[s] += iL[s] * mg; oR[s] += iR[s] * mg;
+      }
+    } else mg = 0;
+    this.monG = mg;
+
+    let anySolo = false;
+    for (const t of this.tracks) if (t.solo && t.len) { anySolo = true; break; }
+
+    // kiinteän pituuden nauhoitus sulkeutuu itse, näytteen tarkkuudella ennen toistoa
+    for (const t of this.tracks) {
+      const r = t.rec;
+      if (t.state === ST.REC && r && r.fixedLen && c0 + n > r.start + r.fixedLen) {
+        this.closeRec(t, r.start + r.fixedLen, false);
+      }
+    }
+
+    for (const t of this.tracks) {
+      this.renderTrack(t, oL, oR, c0, n, anySolo);
+      this.writeTrack(t, iL, iR, c0, n);
+    }
+
+    if (this.cal) this.processCal(oL, oR, iL, iR, c0, n);
+
+    // naksu omaan puskuriin: master-voimakkuus ei vaikuta siihen
+    const cl = this.clk && this.clk.length === n ? this.clk : (this.clk = new Float32Array(n));
+    cl.fill(0);
+    if (this.met.on && !this.cal) this.renderClick(cl, c0, n);
+
+    const mv = this.masterVol;
+    let op = 0;
+    for (let s = 0; s < n; s++) {
+      const l = softClip(oL[s] * mv + cl[s]);
+      const r = softClip(oR[s] * mv + cl[s]);
+      oL[s] = l; if (oR !== oL) oR[s] = r;
+      const a = Math.max(Math.abs(l), Math.abs(r));
+      if (a > op) op = a;
+    }
+    if (op > this.outPeak) this.outPeak = op;
+
+    // ylläpito
+    const cEnd = c0 + n;
+    const recLimit = this.maxLen - this.xN - this.latency - 1024;
+    let peakBudget = 1;
+    for (const t of this.tracks) {
+      if (t.state === ST.CLOSING && cEnd > t.playFrom) t.state = ST.PLAY;
+      if (t.state === ST.REC && t.rec && cEnd - t.rec.start > recLimit) {
+        this.closeRec(t, cEnd, false);
+        this.notice('maxlen');
+      }
+      if (t.rec && t.rec.done) this.finalize(t);
+      if (t.peakJob && peakBudget > 0) { this.stepPeakJob(t); peakBudget--; }
+    }
+    if (this.dump) this.stepDump();
+
+    this.postAcc += n;
+    if (this.postAcc >= this.postEvery) { this.postAcc = 0; this.postState(cEnd); }
+    return true;
+  }
+
+  postState(c) {
+    const tracks = new Array(this.tracks.length);
+    let peaks = null;
+    for (const t of this.tracks) {
+      tracks[t.i] = {
+        s: t.state,
+        len: t.len,
+        pos: t.len ? mod(c - t.start, t.len) : 0,
+        rl: t.state === ST.REC && t.rec ? Math.max(0, c - t.rec.start) : 0,
+        u: t.undo.length,
+        r: t.redo.length,
+        p: t.playing,
+      };
+      if (t.peaksDirty) {
+        t.peaksDirty = false;
+        if (!peaks) peaks = {};
+        peaks[t.i] = t.len ? t.peaks.slice() : null;
+      }
+    }
+    this.port.postMessage({
+      type: 'state', frame: c, sr: sampleRate, master: this.master, mt: this.masterTrack,
+      maxLen: this.maxLen, inPeak: this.inPeak, outPeak: this.outPeak, tracks, peaks,
+      met: this.metState(c),
+    });
+    this.inPeak = 0; this.outPeak = 0;
+  }
+}
+
+registerProcessor('looper', LooperProcessor);

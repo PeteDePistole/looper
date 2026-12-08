@@ -1,0 +1,64 @@
+# Loopper V1
+
+Kaksiraitainen looper syntikoille. Toimii PWA:na iPhonessa, ilman riippuvuuksia ja ilman build-vaihetta. Raitamäärä on yksi vakio (`NUM_TRACKS` tiedostossa `js/audio/engine.js`), joten raitoja voi lisätä myöhemmin.
+
+## Käynnistys tällä koneella
+
+```powershell
+powershell -ExecutionPolicy Bypass -File serve.ps1
+```
+
+Avaa http://localhost:5173. Valitse "Kokeile ilman syntikkaa", jos haluat soittaa harjoituskoskettimilla.
+
+Näppäimet (kehitystä varten): `1`–`8` = raidan pääpainike, `Shift`+numero = stop, välilyönti = soita/pysäytä kaikki, `A`–`K` = harjoituskoskettimet.
+
+## iPhoneen
+
+iOS vaatii HTTPS:n sekä mikrofonin että PWA-asennuksen takia, joten localhost ei riitä puhelimelle.
+
+1. Vie kansio mihin tahansa staattiseen HTTPS-palveluun (esim. GitHub Pages, Netlify tai Cloudflare Pages). Mukaan tarvitaan `index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/` ja `icons/`.
+2. Avaa osoite iPhonen Safarissa → Jaa → **Lisää Koti-valikkoon**.
+3. Kytke syntikka USB-C:llä, avaa Loopper ja paina **Käynnistä**. Salli mikrofoni: iOS näkee USB-syntikan äänilähteenä.
+4. Avaa Asetukset → **Kalibroi latenssi** ja soita lyhyt nuotti jokaisen korkean naksun kohdalla.
+
+## Käyttö
+
+Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupaneelien valikoissa (asetukset, raita, sessiot, vienti) kuvakkeiden rinnalla on myös tekstit. Jokaisella kuvakkeella on nimi ruudunlukijalle ja vihjeenä hiiren alla.
+
+| Kuvake | Toiminto |
+|---|---|
+| ● (pääpainike) | Nauhoita. Raidan 2 nappi näyttää lukon, kunnes raita 1 on määrittänyt loopin. |
+| ✓ | Sulje loop / lopeta dubbaus |
+| Kerrokset + | Dubbaa |
+| ▶ | Soita pysäytetty raita |
+| ■ (raidalla) | Stop heti kosketuksesta. Pito ~1 s tyhjentää raidan (punainen viiva täyttyy). |
+| + (yläpalkki) | Lisää raita (enintään 8). Raitamäärä muistetaan; yli 3 raitaa vierii. |
+| ▶ ■ (yläpalkki) | Soita kaikki / Stop kaikki (näppäimistöllä välilyönti / Esc tai 0) |
+| Metronomi (yläpalkki) | Napautus: naksu päälle/pois (näppäin M). Pitkä painallus tai BPM-luku vieressä: metronomin asetukset. Pisteet näyttävät iskun tahdissa, esilaskennassa luku on punainen. Asetuksissa tempo (myös numerona), tahtilaji ja ensimmäisen loopin pituus tahteina: kiinteällä pituudella raita 1 sulkeutuu itse. |
+| ↶ ↷ | Kumoa / palauta kerros (3 kerrosta) |
+| Kaiutin + × / maalitaulu | Mykistä / soolo |
+| ••• | Raidan Layers, voimakkuus, pan, tyhjennys ja poisto (pito; seuraavat raidat siirtyvät ylöspäin) |
+| Kuulokkeet | Monitori päälle/pois |
+
+Raita 01 määrittää loopin pituuden, ja raita 02 voi aloittaa vasta sen jälkeen. Raita 02 pyöristyy lähimpään loopin kerrannaiseen (×¼ … ×8). Jos suljet loopin liian aikaisin, nauhoitus jatkuu automaattisesti jakson loppuun ("sulkeutuu…"). Jos suljet myöhässä, ylimenevä osa taittuu loopin alkuun.
+
+## Rakenne
+
+```
+js/audio/looper-processor.js  äänimoottori (AudioWorklet): tilakone, nauhoitus, dubbaus, saumat, kalibrointi
+js/audio/engine.js            pääsäie: AudioContext, sisääntulo, viestit, puskurien varaus
+js/audio/demo-synth.js        harjoitussyntikka
+js/ui/track.js                raitanäkymä + canvas-aaltomuoto
+js/ui/sheet.js                paneelit ja lomakeapurit
+js/io/storage.js              sessiot IndexedDB:hen
+js/io/wav.js                  24-bit WAV, miksaus ja stemit
+js/main.js                    kokoaa sovelluksen
+```
+
+Äänimoottorin DSP on puhdasta JavaScriptia ilman selainriippuvuuksia, joten sen voi myöhemmin siirtää natiiviin (Swift/C++).
+
+## Tunnetut rajat (PWA iOS:llä)
+
+- Ääni pysähtyy, kun näyttö lukittuu tai sovellus menee taustalle (Wake Lock pitää näytön päällä).
+- iOS Safari voi antaa USB-sisääntulon monona. Moottori tukee stereota, jos selain antaa sen.
+- Yksittäisen nauhoituksen enimmäispituus on 40 s.
