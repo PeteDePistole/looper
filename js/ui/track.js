@@ -15,12 +15,6 @@ const MAIN = [
   { icon: 'play', name: 'Soita' },
 ];
 const HOLD_MS = 900;
-const MULTS = [0.25, 0.5, 1, 2, 3, 4, 6, 8];
-
-function mult(k) {
-  const fr = { 0.25: '¼', 0.5: '½' };
-  return '×' + (fr[k] || Math.round(k * 100) / 100);
-}
 
 function iconButton(cls, name, iconName, extra = '') {
   return `<button class="${cls}" aria-label="${name}" title="${name}">${extra}${icons[iconName]}</button>`;
@@ -154,7 +148,6 @@ export class TrackView {
 
   update(t, eng) {
     const sr = eng.sr, master = eng.master;
-    const isMaster = eng.mt === this.i;
     this.locked = t.s === ST.EMPTY && !master && this.i !== 0 && eng.tracks[0].s !== ST.REC;
 
     // Metatieto: vain luvut ja symbolit.
@@ -163,14 +156,10 @@ export class TrackView {
       meta = `${icons.countin}<b>${eng.met.ci}</b>`;     // esilaskenta
     } else if (t.s === ST.REC) {
       meta = `<b>${(t.rl / sr).toFixed(1)}</b>`;
-      if (master) {
-        const k = t.rl / master;
-        meta += `<span class="arrow">→</span><b>${mult(MULTS.reduce((a, b) => (Math.abs(b - k) < Math.abs(a - k) ? b : a)))}</b>`;
-      }
+      // kaikki loopit ovat ensimmäisen loopin mittaisia: näytetään edistyminen
+      if (master) meta += `<span class="arrow">/</span><b>${(master / sr).toFixed(2)}</b>`;
     } else if (t.len) {
-      meta = isMaster || !master
-        ? `${icons.loop}<b>${(t.len / sr).toFixed(2)}</b>`
-        : `<b>${mult(t.len / master)}</b>`;
+      meta = `${icons.loop}<b>${(t.len / sr).toFixed(2)}</b>`;
     } else if (this.i === 0 && !master) {
       // määrittää loopin; kiinteä pituus näytetään tahteina
       meta = eng.met && eng.met.bars ? `${icons.grid}<b>${eng.met.bars}</b>` : icons.loop;

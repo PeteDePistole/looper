@@ -21,7 +21,6 @@ const DEFAULT_TRACKS = 2;   // raitamäärä tulee pääsäikeeltä (processorOp
 const MAX_SEC = 40;          // pisin yksittäinen nauhoitus
 const XFADE_SEC = 0.008;     // loop-sauman ristihäivytys
 const RAMP_SEC = 0.006;      // äänenvoimakkuus- ja dubbausrampit
-const MULTS = [0.25, 0.5, 1, 2, 3, 4, 6, 8];
 const UNDO_MAX = 3;
 const SPARE_MAX = 1;
 const BINS = 192;            // aaltomuodon resoluutio
@@ -261,16 +260,9 @@ class LooperProcessor extends AudioWorkletProcessor {
       }
       return R - (R % 8);
     }
-    if (!this.isSynced(t)) return R;
-    let best = R, bestD = Infinity;
-    for (const k of MULTS) {
-      const L = Math.round(this.master * k);
-      if (L < 0.05 * sampleRate) continue;
-      if (L + X >= this.maxLen) continue;
-      const dist = Math.abs(L - R);
-      if (dist < bestD) { bestD = dist; best = L; }
-    }
-    return best;
+    // Kaikki loopit ovat yhtä pitkiä: ensimmäinen loop määrää pituuden.
+    // Lyhyempi nauhoitus jatkuu jakson loppuun, pidempi taitetaan alkuun kerroksiksi.
+    return this.master;
   }
 
   closeRec(t, c, byOther) {

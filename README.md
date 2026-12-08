@@ -41,7 +41,7 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 | Kuulokkeet | Monitori päälle/pois |
 | Mikrofoni (yläpalkki) | Äänitulon valinta: lista laitteista (esim. USB-C:llä kytketty OP-Z), tulotaso ja monitori. Valinta muistetaan ja laite otetaan käyttöön automaattisesti, kun se kytketään. Punainen piste = uusi laite kytketty tai laite irrotettu. |
 
-Raita 01 määrittää loopin pituuden, ja raita 02 voi aloittaa vasta sen jälkeen. Raita 02 pyöristyy lähimpään loopin kerrannaiseen (×¼ … ×8). Jos suljet loopin liian aikaisin, nauhoitus jatkuu automaattisesti jakson loppuun ("sulkeutuu…"). Jos suljet myöhässä, ylimenevä osa taittuu loopin alkuun.
+Raita 1 määrittää loopin pituuden, ja muut raidat voivat aloittaa vasta sen jälkeen. Kaikki loopit ovat täsmälleen yhtä pitkiä kuin ensimmäinen. Jos suljet loopin liian aikaisin, nauhoitus jatkuu automaattisesti jakson loppuun ("sulkeutuu…"). Jos nauhoitat yli yhden kierroksen, ylimenevä osa taittuu loopin alkuun kerroksiksi.
 
 ## Rakenne
 
