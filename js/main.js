@@ -800,8 +800,22 @@ function openSettings() {
       h('hr'),
       h('div', { class: 'row' },
         holdButton('trash', 'Pidä pohjassa: tyhjennä kaikki raidat', () => { engine.clearAll(); toast('trash', 'Kaikki raidat tyhjennetty'); }, { label: 'Tyhjennä kaikki raidat (pidä pohjassa)' })),
+      versionLine(),
     );
   });
+}
+
+/** Sovelluksen versio service workerin välimuistin nimestä (esim. loopper-v9 → v9). */
+function versionLine() {
+  const el = h('p', { class: 'diag version' }, 'Versio: –');
+  if (window.caches && caches.keys) {
+    caches.keys().then((keys) => {
+      const nums = keys.map((k) => /^loopper-v(\d+)$/.exec(k)).filter(Boolean).map((m) => +m[1]);
+      if (nums.length) el.textContent = 'Versio: v' + Math.max(...nums);
+      else el.textContent = 'Versio: kehitysversio';
+    }).catch(() => {});
+  }
+  return el;
 }
 
 // ------------------------------------------------------------- sessiot
