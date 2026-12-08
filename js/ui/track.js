@@ -167,7 +167,7 @@ export class TrackView {
 
     const statusIcon = this.locked ? 'lock' : STATUS_ICON[t.s];
     const statusName = this.locked ? 'Odottaa raitaa 1' : STATUS_NAME[t.s];
-    const key = `${t.s}|${meta}|${t.u}|${t.r}|${this.locked}`;
+    const key = `${t.s}|${meta}|${t.u}|${t.r}|${this.locked}|${t.fx}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.el.dataset.state = STATE_NAME[t.s];
@@ -176,11 +176,12 @@ export class TrackView {
     this.statusEl.title = statusName;
     this.statusEl.setAttribute('aria-label', statusName);
     this.metaEl.innerHTML = meta;
-    const m = MAIN[t.s];
+    // Kiinteän pituuden nauhoitus (yksi kierros) sulkeutuu itse: nappi odottaa.
+    const m = t.fx ? { icon: 'wait', name: 'Nauhoittaa yhden kierroksen' } : MAIN[t.s];
     this.mainBtn.innerHTML = icons[this.locked ? 'lock' : m.icon];
     this.mainBtn.setAttribute('aria-label', this.locked ? 'Odottaa raitaa 1' : m.name);
     this.mainBtn.title = this.mainBtn.getAttribute('aria-label');
-    this.mainBtn.disabled = t.s === ST.CLOSING;
+    this.mainBtn.disabled = t.s === ST.CLOSING || !!t.fx;
     this.undoBtn.disabled = !t.u;
     this.redoBtn.disabled = !t.r;
     this.stopBtn.disabled = t.s === ST.EMPTY;

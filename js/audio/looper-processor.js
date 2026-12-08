@@ -128,7 +128,7 @@ class LooperProcessor extends AudioWorkletProcessor {
   tap(t, c) {
     switch (t.state) {
       case ST.EMPTY: this.startRec(t, c); break;
-      case ST.REC: this.closeRec(t, c, false); break;
+      case ST.REC: if (!t.rec || !t.rec.fixedLen) this.closeRec(t, c, false); break;  // kiinteä pituus sulkeutuu itse
       case ST.CLOSING: break;
       case ST.PLAY: if (!t.rec) this.startDub(t, c); break;
       case ST.DUB: this.stopDub(t, c); break;
@@ -160,6 +160,9 @@ class LooperProcessor extends AudioWorkletProcessor {
       this.met.origin = c;
       if (this.met.on && this.met.countIn) start = c + Math.round(this.barLen());
       fixedLen = this.fixedLen();
+    } else {
+      // Muut raidat nauhoittavat tasan yhden kierroksen ja pysähtyvät itse.
+      fixedLen = this.master;
     }
     t.rec = { sc, start, end: Infinity, stopIdx: Infinity, written: 0, done: false, fixedLen };
     t.state = ST.REC;
@@ -755,6 +758,7 @@ class LooperProcessor extends AudioWorkletProcessor {
         u: t.undo.length,
         r: t.redo.length,
         p: t.playing,
+        fx: !!(t.rec && t.rec.fixedLen && t.state === ST.REC),
       };
       if (t.peaksDirty) {
         t.peaksDirty = false;
