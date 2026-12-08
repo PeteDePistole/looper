@@ -51,6 +51,7 @@ document.getElementById('start-demo').addEventListener('click', () => boot(false
 async function boot(withMic) {
   splash.classList.add('busy');
   let res;
+  engine.preferredDevice = settings.inputId || '';
   try {
     res = await engine.start({ mic: withMic });
   } catch (e) {
@@ -79,8 +80,11 @@ async function boot(withMic) {
   } else if (!withMic) {
     toggleKeys(true);
   } else {
+    // Laitetunniste voi vaihtua: etsi tallennettu laite nimellä, jos avautui eri laite.
+    await restorePreferredInput();
     toast('input', 'Sisääntulo: ' + (engine.inputLabel || 'yhdistetty'), 'ok');
   }
+  setupInputWatch();
   store.requestPersistence();
   keepAwake();
   requestAnimationFrame(frame);
@@ -96,7 +100,7 @@ function buildUI() {
   top.innerHTML = `
     <span class="logo" aria-label="Loopper" title="Loopper">${icons.logo}</span>
     <div class="tb-group" title="Sisääntulo">
-      <span class="tb-ico">${icons.input}</span>
+      ${ib('icon-btn in-btn', 'Äänitulo: valitse laite', 'input')}
       <div class="meter" aria-label="Sisääntulon taso"><i></i></div>
       ${ib('icon-btn mon', 'Monitori', 'phones')}
     </div>
@@ -139,6 +143,7 @@ function buildUI() {
   top.querySelector('.export').addEventListener('click', openExport);
   top.querySelector('.settings').addEventListener('click', openSettings);
   top.querySelector('.mon').addEventListener('click', () => setMonitor(!settings.monitor));
+  top.querySelector('.in-btn').addEventListener('click', openInput);
   renderMonitor();
 
   const want = Math.max(1, Math.min(MAX_TRACKS, settings.tracks));
@@ -266,6 +271,126 @@ function drawLoop(st, el) {
   }
   if (txt !== loopTxt) { loopTxt = txt; txtEl.textContent = txt; }
   bar.style.width = (ph * 100).toFixed(2) + '%';
+}
+
+// ------------------------------------------------------------- äänitulo
+let inputSheetRefresh = null;
+let knownInputs = null;     // laitetunnisteet, jotta uusi kytketty laite huomataan
+
+const deviceName = (d, k) => d.label || `Äänitulo ${k + 1}`;
+
+/** Ota laite käyttöön ja muista se (tunniste ja nimi, koska tunniste voi vaihtua). */
+async function selectInput(dev) {
+  try {
+    const label = await engine.openMic(dev ? dev.deviceId : '');
+    settings.inputId = engine.inputDeviceId || (dev ? dev.deviceId : '');
+    settings.inputLabel = label || (dev ? dev.label : '');
+    engine.preferredDevice = settings.inputId;
+    saveSettings();
+    markNewInput(false);
+    toast('input', 'Sisääntulo: ' + (label || 'yhdistetty'), 'ok');
+  } catch (e) {
+    console.warn(e);
+    toast('alert', 'Laitetta ei saatu käyttöön', 'warn', 2400);
+  }
+  if (inputSheetRefresh) inputSheetRefresh();
+}
+
+async function restorePreferredInput() {
+  if (!settings.inputLabel || engine.inputLabel === settings.inputLabel) return;
+  const list = await engine.listInputs().catch(() => []);
+  const dev = list.find((d) => d.label === settings.inputLabel);
+  if (dev) {
+    try { await engine.openMic(dev.deviceId); settings.inputId = engine.inputDeviceId; saveSettings(); } catch { /* jää oletukseen */ }
+  }
+}
+
+function markNewInput(on) {
+  const b = document.querySelector('.in-btn');
+  if (b) b.classList.toggle('new', on);
+}
+
+/** Seuraa laitteiden kytkemistä: tallennettu laite otetaan takaisin käyttöön, uusi merkitään. */
+function setupInputWatch() {
+  const md = navigator.mediaDevices;
+  if (!md || !md.addEventListener) return;
+  engine.listInputs().then((l) => { knownInputs = new Set(l.map((d) => d.deviceId)); }).catch(() => {});
+  md.addEventListener('devicechange', async () => {
+    const list = await engine.listInputs().catch(() => []);
+    const fresh = knownInputs ? list.filter((d) => !knownInputs.has(d.deviceId)) : [];
+    knownInputs = new Set(list.map((d) => d.deviceId));
+    const saved = settings.inputLabel && list.find((d) => d.label === settings.inputLabel);
+    if (saved && engine.hasMic && (engine.inputLost || engine.inputLabel !== saved.label)) {
+      await selectInput(saved);                       // esim. OP-Z kytketty takaisin
+    } else if (fresh.length) {
+      markNewInput(true);                             // uusi laite: kuvake vilkkuu
+    }
+    if (inputSheetRefresh) inputSheetRefresh();
+  });
+  engine.addEventListener('inputlost', () => {
+    toast('alert', 'Sisääntulo irrotettu', 'warn', 2400);
+    markNewInput(true);
+    if (inputSheetRefresh) inputSheetRefresh();
+  });
+}
+
+function openInput() {
+  markNewInput(false);
+  openSheet('input', 'Äänitulo', (body, sheet) => {
+    const list = h('div', { class: 'devlist', role: 'radiogroup', 'aria-label': 'Äänitulolaitteet' });
+    const status = h('p', { class: 'hint' });
+
+    const render = async () => {
+      let devs = [];
+      try { devs = await engine.listInputs(); } catch { /* ei tukea */ }
+      list.innerHTML = '';
+      const named = devs.some((d) => d.label);
+      if (!engine.hasMic || !named) {
+        // Ilman käyttölupaa selain ei kerro laitteiden nimiä.
+        list.append(iconBtn('input', 'Salli äänitulo', () => selectInput(null), 'btn icon primary', 'Salli äänitulo'));
+      }
+      devs.forEach((d, k) => {
+        const active = engine.hasMic && (d.deviceId === engine.inputDeviceId || (!!d.label && d.label === engine.inputLabel));
+        const b = h('button', {
+          class: 'dev' + (active ? ' on' : ''), role: 'radio', 'aria-checked': String(active),
+          title: deviceName(d, k),
+          html: `${icons.input}<span class="dev-name">${escapeHtml(deviceName(d, k))}</span>${active ? icons.check : ''}`,
+        });
+        b.addEventListener('click', () => { if (!active) selectInput(d); });
+        list.append(b);
+      });
+      if (!devs.length) list.append(h('p', { class: 'hint' }, 'Äänitulolaitteita ei löytynyt.'));
+      status.textContent = !engine.hasMic ? 'Äänitulo ei ole käytössä.'
+        : engine.inputLost ? `Irrotettu: ${engine.inputLabel || 'laite'}. Kytke uudelleen tai valitse toinen.`
+        : 'Käytössä: ' + (engine.inputLabel || 'oletuslaite');
+    };
+    inputSheetRefresh = render;
+    sheet.onClose = () => { inputSheetRefresh = null; };
+
+    body.append(
+      section('input', 'Laite'),
+      status,
+      list,
+      h('div', { class: 'row' }, iconBtn('refresh', 'Päivitä laitelista', () => render(), 'btn icon', 'Päivitä lista')),
+      h('p', { class: 'hint' }, 'Kytke syntikka (esim. OP-Z) USB-C:hen ja valitse se listasta. Jos sitä ei näy, irrota ja kytke uudelleen ja paina Päivitä lista. Valinta muistetaan, ja laite otetaan käyttöön automaattisesti, kun se kytketään.'),
+      h('hr'),
+      section('gain', 'Taso'),
+      slider({
+        icon: 'gain', label: 'Tulotaso', name: 'Tulotaso (dB)', min: 0, max: 2, step: 0.01, value: settings.inGain,
+        format: (v) => (v === 0 ? '−∞' : (20 * Math.log10(v)).toFixed(1)) + ' dB',
+        onInput: (v) => { settings.inGain = v; engine.setGlobal('inGain', v); saveSettings(); },
+      }),
+      segmented(
+        [{ value: true, icon: 'phones', name: 'Monitori päällä', label: 'Monitori päällä' }, { value: false, icon: 'mute', name: 'Monitori pois', label: 'Pois' }],
+        settings.monitor, (v) => setMonitor(v),
+      ),
+    );
+    render();
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 // ------------------------------------------------------------- metronomi
@@ -531,17 +656,7 @@ function openSettings() {
     sheet.onClose = () => engine.removeEventListener('cal', onCal);
 
     const inputState = h('span', { class: 'dot' + (engine.hasMic ? ' on' : ''), title: engine.inputLabel || '' });
-    const reconnect = iconBtn('refresh', engine.hasMic ? 'Yhdistä sisääntulo uudelleen' : 'Ota sisääntulo käyttöön', async () => {
-      try {
-        const label = await engine.openMic();
-        inputState.classList.add('on');
-        inputState.title = label || '';
-        toast('input', 'Sisääntulo: ' + (label || 'yhdistetty'), 'ok');
-      } catch (e) {
-        console.warn(e);
-        toast('alert', 'Sisääntuloa ei saatu', 'warn', 2400);
-      }
-    }, 'btn icon', 'Yhdistä');
+    const reconnect = iconBtn('input', 'Valitse äänitulolaite', () => openInput(), 'btn icon', 'Valitse');
     const inputName = h('span', { class: 'f-name muted' }, engine.inputLabel || (engine.hasMic ? 'Yhdistetty' : 'Ei kytketty'));
 
     body.append(

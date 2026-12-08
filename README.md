@@ -39,6 +39,7 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 | Kaiutin + × / maalitaulu | Mykistä / soolo |
 | ••• | Raidan Layers, voimakkuus, pan, tyhjennys ja poisto (pito; seuraavat raidat siirtyvät ylöspäin) |
 | Kuulokkeet | Monitori päälle/pois |
+| Mikrofoni (yläpalkki) | Äänitulon valinta: lista laitteista (esim. USB-C:llä kytketty OP-Z), tulotaso ja monitori. Valinta muistetaan ja laite otetaan käyttöön automaattisesti, kun se kytketään. Punainen piste = uusi laite kytketty tai laite irrotettu. |
 
 Raita 01 määrittää loopin pituuden, ja raita 02 voi aloittaa vasta sen jälkeen. Raita 02 pyöristyy lähimpään loopin kerrannaiseen (×¼ … ×8). Jos suljet loopin liian aikaisin, nauhoitus jatkuu automaattisesti jakson loppuun ("sulkeutuu…"). Jos suljet myöhässä, ylimenevä osa taittuu loopin alkuun.
 

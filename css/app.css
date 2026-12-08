@@ -116,6 +116,23 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 }
 .icon-btn:active { background: var(--line); }
 .icon-btn.on { border-color: var(--line-strong); background: var(--surface); }
+.icon-btn.in-btn { color: var(--muted); position: relative; }
+.icon-btn.in-btn.new { color: var(--ink); }
+.icon-btn.in-btn.new::after {
+  content: ''; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--rec); animation: pulse 1.2s ease-in-out infinite;
+}
+.devlist { display: grid; gap: 6px; }
+.dev {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px;
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: transparent; color: var(--ink);
+  font-size: 14px; text-align: left;
+}
+.dev svg { font-size: 18px; flex: none; color: var(--muted); }
+.dev .dev-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev.on { border-color: var(--ink); background: var(--surface); }
+.dev.on svg:last-child { color: var(--ok); }
+.dev:active { background: var(--line); }
 .icon-btn.mon { color: var(--muted); }
 .icon-btn.mon.on { color: var(--ink); }
 

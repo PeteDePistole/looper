@@ -14,6 +14,8 @@ export class Engine extends EventTarget {
     this.micSource = null;
     this.micStream = null;
     this.inputLabel = '';
+    this.inputDeviceId = '';
+    this.preferredDevice = '';
     this.state = null;
     this.peaks = new Array(MAX_TRACKS).fill(null);
     this.dumps = new Map();
@@ -55,26 +57,55 @@ export class Engine extends EventTarget {
     return { micError };
   }
 
-  async openMic() {
+  /**
+   * Avaa äänen sisääntulo. deviceId valitsee laitteen (esim. USB-C-syntikka);
+   * ilman sitä käytetään järjestelmän oletusta.
+   */
+  async openMic(deviceId = this.preferredDevice) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('Selain ei tue äänen sisääntuloa');
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: { ideal: 2 },
-      },
-    });
+    const base = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: { ideal: 2 },
+    };
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { ...base, deviceId: { exact: deviceId } } : base,
+      });
+    } catch (e) {
+      // valittu laite puuttuu (irrotettu tai tunniste vaihtunut): oletuslaite
+      if (!deviceId || e.name === 'NotAllowedError') throw e;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: base });
+    }
     if (this.micSource) { try { this.micSource.disconnect(); } catch { /* */ } }
-    if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop());
+    if (this.micStream) this.micStream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
     this.micStream = stream;
+    this.inputLost = false;
     this.micSource = this.ctx.createMediaStreamSource(stream);
     if (this.inputBus) this.micSource.connect(this.inputBus);
     const track = stream.getAudioTracks()[0];
     this.inputLabel = track ? track.label : '';
+    this.inputDeviceId = track && track.getSettings ? (track.getSettings().deviceId || '') : '';
+    if (track) {
+      track.onended = () => {
+        if (this.micStream !== stream) return;
+        this.inputLost = true;
+        this.dispatchEvent(new CustomEvent('inputlost', { detail: this.inputLabel }));
+      };
+    }
+    this.dispatchEvent(new CustomEvent('input', { detail: { label: this.inputLabel, id: this.inputDeviceId } }));
     return this.inputLabel;
+  }
+
+  /** Äänitulolaitteet. Nimet näkyvät vasta, kun käyttölupa on annettu. */
+  async listInputs() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'communications');
   }
 
   get hasMic() { return !!this.micSource; }
