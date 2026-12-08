@@ -31,6 +31,7 @@ export class Engine extends EventTarget {
     const ctx = new AC({ latencyHint: 'interactive' });
     this.ctx = ctx;
     const resumed = ctx.resume();
+    ctx.addEventListener('statechange', () => this.dispatchEvent(new CustomEvent('inputstate')));
 
     let micError = null;
     if (mic) {
@@ -71,6 +72,9 @@ export class Engine extends EventTarget {
       autoGainControl: false,
       channelCount: { ideal: 2 },
     };
+    // iOS sallii vain yhden kaappauksen kerrallaan: jos vanha virta on vielä
+    // auki, uusi laite voi jäädä mykäksi. Suljetaan vanha ensin.
+    this.closeMic();
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -81,8 +85,6 @@ export class Engine extends EventTarget {
       if (!deviceId || e.name === 'NotAllowedError') throw e;
       stream = await navigator.mediaDevices.getUserMedia({ audio: base });
     }
-    if (this.micSource) { try { this.micSource.disconnect(); } catch { /* */ } }
-    if (this.micStream) this.micStream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
     this.micStream = stream;
     this.inputLost = false;
     this.micSource = this.ctx.createMediaStreamSource(stream);
@@ -96,9 +98,41 @@ export class Engine extends EventTarget {
         this.inputLost = true;
         this.dispatchEvent(new CustomEvent('inputlost', { detail: this.inputLabel }));
       };
+      const changed = () => this.dispatchEvent(new CustomEvent('inputstate'));
+      track.onmute = changed;
+      track.onunmute = changed;
     }
+    // Äänireitin vaihto (USB-laite) voi keskeyttää AudioContextin iOS:ssä.
+    if (this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch { /* vaatii kosketuksen */ } }
     this.dispatchEvent(new CustomEvent('input', { detail: { label: this.inputLabel, id: this.inputDeviceId } }));
     return this.inputLabel;
+  }
+
+  closeMic() {
+    if (this.micSource) { try { this.micSource.disconnect(); } catch { /* */ } }
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((t) => { t.onended = null; t.onmute = null; t.onunmute = null; t.stop(); });
+    }
+    this.micSource = null;
+    this.micStream = null;
+  }
+
+  /** Vianetsintätiedot: sisääntulon ja AudioContextin tila. */
+  inputInfo() {
+    const ctx = this.ctx;
+    const tr = this.micStream && this.micStream.getAudioTracks()[0];
+    let s = {};
+    try { s = (tr && tr.getSettings && tr.getSettings()) || {}; } catch { /* */ }
+    return {
+      label: tr ? tr.label : '',
+      readyState: tr ? tr.readyState : 'none',
+      muted: tr ? tr.muted : false,
+      enabled: tr ? tr.enabled : false,
+      sampleRate: s.sampleRate || 0,
+      channelCount: s.channelCount || 0,
+      ctxRate: ctx ? ctx.sampleRate : 0,
+      ctxState: ctx ? ctx.state : 'none',
+    };
   }
 
   /** Äänitulolaitteet. Nimet näkyvät vasta, kun käyttölupa on annettu. */

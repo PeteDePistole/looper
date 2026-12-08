@@ -327,6 +327,11 @@ function setupInputWatch() {
     }
     if (inputSheetRefresh) inputSheetRefresh();
   });
+  engine.addEventListener('inputstate', () => { if (inputSheetRefresh) inputSheetRefresh(); });
+  // iOS keskeyttää äänen reitin vaihtuessa ('interrupted'): jatketaan seuraavasta kosketuksesta.
+  window.addEventListener('pointerdown', () => {
+    if (engine.ctx && engine.ctx.state !== 'running' && engine.ctx.state !== 'closed') engine.ctx.resume().catch(() => {});
+  }, true);
   engine.addEventListener('inputlost', () => {
     toast('alert', 'Sisääntulo irrotettu', 'warn', 2400);
     markNewInput(true);
@@ -364,15 +369,58 @@ function openInput() {
         : engine.inputLost ? `Irrotettu: ${engine.inputLabel || 'laite'}. Kytke uudelleen tai valitse toinen.`
         : 'Käytössä: ' + (engine.inputLabel || 'oletuslaite');
     };
+    // Signaali ja vianetsintä: näkyy heti, tuleeko laitteesta ääntä.
+    const level = h('div', { class: 'meter lg', 'aria-label': 'Sisääntulon taso' }, h('i'));
+    const levelDb = h('span', { class: 'val' }, '');
+    const info = h('p', { class: 'diag' });
+    const noSignal = h('div', { class: 'nosignal', hidden: true },
+      h('p', { class: 'hint' }, 'Laitteesta ei tule ääntä. Kokeile järjestyksessä:'),
+      h('ol', { class: 'hint' },
+        h('li', {}, 'Soita syntikalla ja nosta sen äänenvoimakkuutta. Tarkista myös Tulotaso alempana.'),
+        h('li', {}, 'Paina Yhdistä uudelleen.'),
+        h('li', {}, 'Paina Käynnistä ääni uudelleen. Sovellus avautuu uudestaan ja ottaa laitteen käyttöön alusta. Tallenna loopit ensin.'),
+        h('li', {}, 'Irrota ja kytke kaapeli, ja käynnistä sovellus uudelleen syntikka kytkettynä.')),
+    );
+    let peak = 0, silentFor = 0;
+    const tick = setInterval(() => {
+      const p = lastState ? lastState.inPeak : 0;
+      peak = Math.max(p, peak * 0.85);
+      const db = 20 * Math.log10(Math.max(peak, 1e-5));
+      level.firstElementChild.style.width = Math.min(100, Math.max(0, (db + 60) / 60 * 100)).toFixed(1) + '%';
+      levelDb.textContent = peak > 1e-5 ? db.toFixed(0) + ' dB' : '−∞';
+      silentFor = p > 1e-4 ? 0 : silentFor + 0.1;
+      noSignal.hidden = !(engine.hasMic && silentFor > 4);
+      const s = engine.inputInfo();
+      const ctxTxt = { running: 'käynnissä', suspended: 'pysähtynyt', interrupted: 'keskeytetty' }[s.ctxState] || s.ctxState;
+      info.textContent = [
+        s.sampleRate ? `Laite ${s.sampleRate} Hz` : null,
+        s.channelCount ? `${s.channelCount} kan.` : null,
+        s.readyState === 'live' ? (s.muted ? 'mykistetty' : 'aktiivinen') : (engine.hasMic ? 'päättynyt' : null),
+        `Ääni ${s.ctxRate} Hz, ${ctxTxt}`,
+      ].filter(Boolean).join(' · ');
+    }, 100);
+
     inputSheetRefresh = render;
-    sheet.onClose = () => { inputSheetRefresh = null; };
+    sheet.onClose = () => { inputSheetRefresh = null; clearInterval(tick); };
+
+    const restartBtn = hasContent()
+      ? holdButton('refresh', 'Pidä pohjassa: käynnistä ääni uudelleen', () => location.reload(), { cls: 'btn icon', label: 'Käynnistä ääni uudelleen (pidä)' })
+      : iconBtn('refresh', 'Käynnistä ääni uudelleen', () => location.reload(), 'btn icon', 'Käynnistä ääni uudelleen');
 
     body.append(
       section('input', 'Laite'),
       status,
       list,
-      h('div', { class: 'row' }, iconBtn('refresh', 'Päivitä laitelista', () => render(), 'btn icon', 'Päivitä lista')),
-      h('p', { class: 'hint' }, 'Kytke syntikka (esim. OP-Z) USB-C:hen ja valitse se listasta. Jos sitä ei näy, irrota ja kytke uudelleen ja paina Päivitä lista. Valinta muistetaan, ja laite otetaan käyttöön automaattisesti, kun se kytketään.'),
+      h('div', { class: 'row' },
+        iconBtn('refresh', 'Päivitä laitelista', () => render(), 'btn icon', 'Päivitä lista'),
+        iconBtn('input', 'Yhdistä valittu laite uudelleen', () => {
+          engine.listInputs().then((l) => selectInput(l.find((d) => d.deviceId === engine.inputDeviceId || d.label === engine.inputLabel) || null));
+        }, 'btn icon', 'Yhdistä uudelleen')),
+      h('div', { class: 'field' }, h('span', { class: 'f-ico', html: icons.gain }), h('span', { class: 'f-name' }, 'Signaali'), levelDb, level),
+      info,
+      noSignal,
+      h('div', { class: 'row' }, restartBtn),
+      h('p', { class: 'hint' }, 'Kytke syntikka (esim. OP-Z) USB-C:hen ja valitse se listasta. Valinta muistetaan, ja laite otetaan käyttöön automaattisesti, kun se kytketään. iPhonessa varmin tapa on kytkeä syntikka ennen sovelluksen käynnistystä.'),
       h('hr'),
       section('gain', 'Taso'),
       slider({
