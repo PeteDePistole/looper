@@ -98,6 +98,7 @@ class LooperProcessor extends AudioWorkletProcessor {
       case 'play': if (t && t.state === ST.STOP) this.playTrack(t, c); break;
       case 'clear': if (t) this.clearTrack(t); break;
       case 'remove': if (t) this.removeTrack(t); break;
+      case 'retrim': this.retrim(d, c); break;
       case 'undo': if (t) this.undoTrack(t); break;
       case 'redo': if (t) this.redoTrack(t); break;
       case 'param': if (t && TRACK_PARAMS.has(d.key)) t[d.key] = d.value; break;
@@ -353,6 +354,33 @@ class LooperProcessor extends AudioWorkletProcessor {
     t.reset();
     if (t.i === this.masterTrack) this.masterTrack = -1;
     this.updateMaster();
+  }
+
+  /**
+   * Trimmaus: pääsäie laskee uudet (lyhyemmät) puskurit kaikille raidoille,
+   * jotka alkavat samasta kohdasta. shift = uuden puskurin indeksin 0 sijainti
+   * nykyisessä master-puskurissa; toisto jatkuu samasta musiikillisesta kohdasta.
+   */
+  retrim(d, c) {
+    if (this.tracks.some((x) => x.rec || x.state === ST.DUB)) { this.notice('busy'); return; }
+    const N = d.len;
+    const ref = this.tracks[this.masterTrack] && this.tracks[this.masterTrack].len
+      ? this.tracks[this.masterTrack] : this.tracks.find((x) => x.len);
+    if (!ref || !N) return;
+    let q = mod(c - ref.start, ref.len) - d.shift;
+    if (q < 0 || q >= N) q = 0;               // toistopää jäi pois: aloita ikkunan alusta
+    const start = c - q;
+    for (const tr of d.tracks) {
+      const t = this.tracks[tr.i];
+      if (!t || !t.len) continue;
+      t.l = tr.l; t.r = tr.r; t.len = N; t.start = start;
+      t.undo = []; t.redo = []; t.spares = []; t.allocPending = 0;
+      this.requestBuffers(t, 1);
+      this.startPeakJob(t);
+    }
+    this.master = N;
+    this.gridStart = start;
+    this.loopBeats = 0;                        // metronomi sovittaa iskut uuteen pituuteen
   }
 
   /** Poista raita: tyhjennä se, siirrä seuraavat raidat yhden ylemmäs ja lisää tyhjä loppuun. */

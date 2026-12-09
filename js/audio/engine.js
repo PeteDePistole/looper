@@ -262,6 +262,13 @@ export class Engine extends EventTarget {
   stop(i) { this.post({ type: 'stop', track: i }); }
   play(i) { this.post({ type: 'play', track: i }); }
   clear(i) { this.post({ type: 'clear', track: i }); this.peaks[i] = null; }
+  /** Trimmaus: tracks = [{i, l, r}] uudet puskurit, len = uusi pituus, shift ks. prosessori. */
+  retrim(tracks, len, shift) {
+    const transfer = [];
+    for (const t of tracks) transfer.push(t.l.buffer, t.r.buffer);
+    this.post({ type: 'retrim', tracks, len, shift }, transfer);
+  }
+
   /** Poista raita i; seuraavat raidat siirtyvät yhden ylemmäs. */
   removeTrack(i) {
     this.post({ type: 'remove', track: i });

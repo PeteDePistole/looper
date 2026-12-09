@@ -43,6 +43,15 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 
 Raita 1 määrittää loopin pituuden, ja muut raidat voivat aloittaa vasta sen jälkeen. Kaikki loopit ovat täsmälleen yhtä pitkiä kuin ensimmäinen. Muilla raidoilla yksi nauhoituspainallus riittää: raita nauhoittaa tasan yhden kierroksen ja siirtyy itse toistoon (nappi näyttää tiimalasia nauhoituksen ajan). Stop keskeyttää nauhoituksen. Lisää kerroksia saat dubbaamalla.
 
+**Trimmaus:** Raidan 1 valikosta (⋯) löytyy kohta *Trimmaa loop*.
+
+- **Karkea säätö:** siirrä alkua ja loppua yleiskuvan kahvoilla.
+- **Tarkka säätö:** zoomaa alku- ja loppunäkymiä 100 ms:stä aina 1 ms:iin, jolloin yksittäiset näytteet näkyvät. Siirrä kohtaa vetämällä aaltomuotoa tai napeilla ±10 ms, ±1 ms ja ±1 näyte.
+- **Nollakohta:** aaltonappi kohdistaa lähimpään nollakohtaan.
+- **Sauma:** saumanäkymästä näet, miten loppu jatkuu alkuun. Sauma ristihäivytetään 8 ms:n ajan.
+
+Muutos kuuluu heti. Kaikki raidat trimmataan samasta kohdasta, joten ne pysyvät yhtä pitkinä. *Palauta* ja *Peru* palauttavat tilan, joka oli voimassa editorin avautuessa.
+
 ## Rakenne
 
 ```

@@ -6,6 +6,7 @@ import { TrackView } from './ui/track.js';
 import { icons } from './ui/icons.js';
 import { openSheet, closeSheet, h, slider, segmented, toast, holdButton, iconBtn, section } from './ui/sheet.js';
 import { encodeWav, renderSession } from './io/wav.js';
+import { openTrimmer } from './ui/trim.js';
 import * as store from './io/storage.js';
 
 const engine = new Engine();
@@ -722,6 +723,10 @@ function openTrack(i) {
         onInput: (v) => tv.set('pan', Math.abs(v) < 0.03 ? 0 : v),
       }),
       h('hr'),
+      i === 0 && engine.state && engine.state.master && engine.state.tracks[0] && engine.state.tracks[0].len
+        ? h('div', { class: 'row' },
+          iconBtn('trim', 'Trimmaa loopin alku ja loppu', () => { closeSheet(); openTrimmer(engine); }, 'btn icon', 'Trimmaa loop'))
+        : null,
       h('div', { class: 'row' },
         holdButton('trash', 'Pidä pohjassa: tyhjennä raita', () => { engine.clear(i); toast('trash', 'Raita tyhjennetty'); }, { label: 'Tyhjennä raita (pidä pohjassa)' })),
       tracks.length > 1 ? h('div', { class: 'row' },
