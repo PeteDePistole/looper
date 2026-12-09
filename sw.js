@@ -1,5 +1,5 @@
 // Service worker: verkko ensin, välimuisti varalla → toimii offline ja päivittyy heti.
-const CACHE = 'loopper-v10';
+const CACHE = 'loopper-v11';
 const SHELL = [
   './',
   './index.html',
@@ -8,7 +8,6 @@ const SHELL = [
   './js/main.js',
   './js/audio/engine.js',
   './js/audio/looper-processor.js',
-  './js/audio/demo-synth.js',
   './js/io/wav.js',
   './js/io/storage.js',
   './js/ui/track.js',

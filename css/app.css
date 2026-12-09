@@ -172,7 +172,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
   height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   padding: calc(var(--safe-t) + 10px) calc(var(--safe-r) + var(--gap)) calc(var(--safe-b) + var(--gap)) calc(var(--safe-l) + var(--gap));
   gap: var(--gap);
 }
@@ -363,11 +363,6 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   .loopinfo { min-width: 60px; }
 }
 
-/* ------------------------------------------------------------------ harjoituskoskettimet */
-#keys { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; height: clamp(56px, 9vh, 84px); }
-#keys[hidden] { display: none; }
-.key { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
-.key.down { background: var(--ink); border-color: var(--ink); }
 
 /* ------------------------------------------------------------------ paneelit */
 .sheet-wrap { position: fixed; inset: 0; z-index: 40; }
@@ -495,3 +490,9 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 }
 .seg-btn svg { font-size: 18px; }
 .seg-btn.on { color: var(--ink); border-color: var(--ink); background: var(--surface); }
+
+/* Pysäytä kaikki: pito 1 s */
+.tbtn.stop-all { position: relative; overflow: hidden; -webkit-touch-callout: none; user-select: none; }
+.tbtn.stop-all .hold-fill { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--rec); pointer-events: none; }
+.tbtn.stop-all.holding .hold-fill { width: 100%; transition: width var(--hold, 1000ms) linear; }
+.tbtn.stop-all.holding { background: var(--surface); }

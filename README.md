@@ -8,9 +8,9 @@ Kaksiraitainen looper syntikoille. Toimii PWA:na iPhonessa, ilman riippuvuuksia 
 powershell -ExecutionPolicy Bypass -File serve.ps1
 ```
 
-Avaa http://localhost:5173. Valitse "Kokeile ilman syntikkaa", jos haluat soittaa harjoituskoskettimilla.
+Avaa http://localhost:5173.
 
-Näppäimet (kehitystä varten): `1`–`8` = raidan pääpainike, `Shift`+numero = stop, välilyönti = soita/pysäytä kaikki, `A`–`K` = harjoituskoskettimet.
+Näppäimet (kehitystä varten): `1`–`8` = raidan pääpainike, `Shift`+numero = stop, välilyönti = soita/pysäytä kaikki.
 
 ## iPhoneen
 
@@ -33,7 +33,7 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 | ▶ | Soita pysäytetty raita |
 | ■ (raidalla) | Stop heti kosketuksesta. Pito ~1 s tyhjentää raidan (punainen viiva täyttyy). |
 | + (yläpalkki) | Lisää raita (enintään 8). Raitamäärä muistetaan; yli 3 raitaa vierii. |
-| ▶ ■ (yläpalkki) | Soita kaikki / Stop kaikki (näppäimistöllä välilyönti / Esc tai 0) |
+| ▶ ■ (yläpalkki) | Soita kaikki / Pysäytä kaikki: pidä ■ pohjassa 1 s, niin kaikki loopit pysähtyvät (punainen viiva täyttyy). Näppäimistöllä välilyönti / Esc tai 0. |
 | Metronomi (yläpalkki) | Napautus: naksu päälle/pois (näppäin M). Pitkä painallus tai BPM-luku vieressä: metronomin asetukset. Pisteet näyttävät iskun tahdissa, esilaskennassa luku on punainen. Asetuksissa tempo (myös numerona), tahtilaji ja ensimmäisen loopin pituus tahteina: kiinteällä pituudella raita 1 sulkeutuu itse. |
 | ↶ ↷ | Kumoa / palauta kerros (3 kerrosta) |
 | Kaiutin + × / maalitaulu | Mykistä / soolo |
@@ -57,7 +57,6 @@ Muutos kuuluu heti. Kaikki raidat trimmataan samasta kohdasta, joten ne pysyvät
 ```
 js/audio/looper-processor.js  äänimoottori (AudioWorklet): tilakone, nauhoitus, dubbaus, saumat, kalibrointi
 js/audio/engine.js            pääsäie: AudioContext, sisääntulo, viestit, puskurien varaus
-js/audio/demo-synth.js        harjoitussyntikka
 js/ui/track.js                raitanäkymä + canvas-aaltomuoto
 js/ui/sheet.js                paneelit ja lomakeapurit
 js/io/storage.js              sessiot IndexedDB:hen

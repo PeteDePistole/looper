@@ -1,7 +1,6 @@
 // Loopper – sovelluksen käynnistys ja käyttöliittymän kokoaminen.
 // Käyttöliittymä ei näytä tekstiä: kaikki on kuvakkeita. Nimet ovat aria-label/title-attribuuteissa.
 import { Engine, ST, MAX_TRACKS } from './audio/engine.js';
-import { DemoSynth } from './audio/demo-synth.js';
 import { TrackView } from './ui/track.js';
 import { icons } from './ui/icons.js';
 import { openSheet, closeSheet, h, slider, segmented, toast, holdButton, iconBtn, section } from './ui/sheet.js';
@@ -11,7 +10,6 @@ import * as store from './io/storage.js';
 
 const engine = new Engine();
 const tracks = [];
-let demo = null;
 let lastState = null;
 let stateStamp = 0;
 const history = { arr: new Float32Array(512), idx: 0 };
@@ -46,16 +44,15 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 // ------------------------------------------------------------- aloitus
 const app = document.getElementById('app');
 const splash = document.getElementById('splash');
-document.getElementById('start').addEventListener('click', () => boot(true));
-document.getElementById('start-demo').addEventListener('click', () => boot(false));
+document.getElementById('start').addEventListener('click', () => boot());
 
-async function boot(withMic) {
+async function boot() {
   splash.classList.add('busy');
   let res;
   engine.preferredDevice = settings.inputId || '';
   engine.inCh = settings.inCh;
   try {
-    res = await engine.start({ mic: withMic });
+    res = await engine.start({ mic: true });
   } catch (e) {
     console.error(e);
     splash.classList.remove('busy');
@@ -70,12 +67,11 @@ async function boot(withMic) {
   app.hidden = false;
   setTimeout(() => splash.remove(), 500);
 
-  if (withMic && res.micError) {
+  if (res.micError) {
+    // Ilman äänituloa ei ole mitä looppaa: avaa äänitulon valinta suoraan.
     console.warn(res.micError);
-    toast('alert', 'Sisääntuloa ei saatu käyttöön', 'warn', 2500);
-    toggleKeys(true);
-  } else if (!withMic) {
-    toggleKeys(true);
+    toast('alert', 'Äänituloa ei saatu käyttöön', 'warn', 2500);
+    openInput();
   } else {
     // Laitetunniste voi vaihtua: etsi tallennettu laite nimellä, jos avautui eri laite.
     await restorePreferredInput();
@@ -94,7 +90,6 @@ function applyEngineSettings() {
   engine.setGlobal('inGain', settings.inGain);
   engine.setGlobal('masterVol', settings.masterVol);
   for (const k of ['bpm', 'beats', 'vol', 'countIn', 'quant', 'bars']) engine.setMet(k, settings.met[k]);
-  demo = new DemoSynth(engine.ctx, engine.inputBus);
 }
 
 /** Rakenna äänimoottori uudelleen nykyiselle äänireitille; loopit säilyvät. */
@@ -136,14 +131,13 @@ function buildUI() {
     <div class="transport">
       ${ib('tbtn add-track', 'Lisää raita', 'plus')}
       ${ib('tbtn play-all', 'Soita kaikki', 'play')}
-      ${ib('tbtn stop-all', 'Stop kaikki', 'stop')}
+      ${ib('tbtn stop-all', 'Pysäytä kaikki (pidä pohjassa 1 s)', 'stop')}
       ${ib('tbtn metro', 'Metronomi (pidä pohjassa: asetukset)', 'metronome')}
       <button class="metro-info" aria-label="Metronomin asetukset" title="Metronomin asetukset">
         <b></b><span class="beats"></span>
       </button>
     </div>
     <div class="menu">
-      ${ib('icon-btn keys', 'Harjoituskoskettimet', 'keys')}
       ${ib('icon-btn sessions', 'Sessiot', 'folder')}
       ${ib('icon-btn export', 'Vie WAV', 'share')}
       ${ib('icon-btn settings', 'Asetukset', 'gear')}
@@ -156,13 +150,12 @@ function buildUI() {
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });
   };
   instant('.play-all', () => engine.playAll());
-  instant('.stop-all', () => engine.stopAll());
+  setupStopAll(top.querySelector('.stop-all'));
   top.querySelector('.add-track').addEventListener('click', () => {
     if (addTrack()) tracks[tracks.length - 1].el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   setupMetroButton(top.querySelector('.metro'));
   top.querySelector('.metro-info').addEventListener('click', openMetronome);
-  top.querySelector('.keys').addEventListener('click', () => toggleKeys());
   top.querySelector('.sessions').addEventListener('click', openSessions);
   top.querySelector('.export').addEventListener('click', openExport);
   top.querySelector('.settings').addEventListener('click', openSettings);
@@ -177,7 +170,6 @@ function buildUI() {
     if (settings.theme === 'auto') applyTheme('auto');
   });
 
-  buildKeys();
   engine.addEventListener('state', (e) => { lastState = e.detail; stateStamp = performance.now(); });
   engine.addEventListener('notice', (e) => {
     if (e.detail === 'first') pointToFirst();
@@ -964,34 +956,40 @@ async function shareFiles(files) {
   }
 }
 
-// ------------------------------------------------------------- harjoituskoskettimet
-function buildKeys() {
-  const wrap = document.getElementById('keys');
-  for (let i = 0; i < 8; i++) {
-    const k = h('button', { class: 'key', 'aria-label': 'Nuotti ' + (i + 1) });
-    k.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      k.setPointerCapture(e.pointerId);
-      k.classList.add('down');
-      demo.on('p' + e.pointerId, i);
-    });
-    const up = (e) => { k.classList.remove('down'); demo.off('p' + e.pointerId); };
-    k.addEventListener('pointerup', up);
-    k.addEventListener('pointercancel', up);
-    wrap.append(k);
-  }
-}
-
-function toggleKeys(force) {
-  const wrap = document.getElementById('keys');
-  const show = force !== undefined ? force : wrap.hidden;
-  wrap.hidden = !show;
-  document.querySelector('.menu .keys')?.classList.toggle('on', show);
+// ------------------------------------------------------------- pysäytä kaikki
+/** Pysäytä kaikki: pidä pohjassa 1 s, ettei pysäytys laukea vahingossa. */
+function setupStopAll(b) {
+  const MS = 1000;
+  b.insertAdjacentHTML('beforeend', '<span class="hold-fill"></span>');
+  b.style.setProperty('--hold', MS + 'ms');
+  let timer = 0;
+  const done = () => {
+    b.classList.remove('holding');
+    engine.stopAll();
+    toast('stop', 'Kaikki pysäytetty');
+  };
+  const start = (e) => {
+    e.preventDefault();
+    clearTimeout(timer);
+    if (b.setPointerCapture) b.setPointerCapture(e.pointerId);
+    b.classList.add('holding');
+    timer = setTimeout(done, MS);
+  };
+  const cancel = () => {
+    if (!b.classList.contains('holding')) return;
+    clearTimeout(timer);
+    b.classList.remove('holding');
+    toast('stop', 'Pidä pohjassa 1 s pysäyttääksesi kaikki');
+  };
+  b.addEventListener('pointerdown', start);
+  b.addEventListener('pointerup', cancel);
+  b.addEventListener('pointercancel', cancel);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); done(); } });
 }
 
 // ------------------------------------------------------------- näppäimistö
 function setupKeyboard() {
-  const keyNotes = 'asdfghjk';
   window.addEventListener('keydown', (e) => {
     if (e.target.matches('input, textarea')) return;
     if (e.repeat) return;
@@ -1011,12 +1009,6 @@ function setupKeyboard() {
       if (playing) engine.stopAll(); else engine.playAll();
       return;
     }
-    const n = keyNotes.indexOf(e.key.toLowerCase());
-    if (n >= 0 && !document.getElementById('keys').hidden) demo.on('k' + n, n);
-  });
-  window.addEventListener('keyup', (e) => {
-    const n = keyNotes.indexOf(e.key.toLowerCase());
-    if (n >= 0 && demo) demo.off('k' + n);
   });
 }
 
@@ -1042,4 +1034,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Vianetsintää varten selaimen konsolista.
-window.__loopper = { engine, tracks, get demo() { return demo; } };
+window.__loopper = { engine, tracks };
