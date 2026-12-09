@@ -1,6 +1,42 @@
-// WAV-koodaus (24-bit PCM) ja miksauksen/stemien renderöinti tallennetusta sessiosta.
+// WAV-koodaus (32-bit float tai 24-bit PCM) ja miksauksen/stemien renderöinti tallennetusta sessiosta.
 
-export function encodeWav(channels, sampleRate) {
+/**
+ * bits = 32: IEEE float, täsmälleen sama tarkkuus kuin äänimoottorissa (häviötön,
+ * myös yli 0 dBFS:n huiput säilyvät). bits = 24: PCM, yhteensopivin vaihtoehto.
+ */
+export function encodeWav(channels, sampleRate, bits = 32) {
+  return bits === 32 ? encodeFloat(channels, sampleRate) : encodePcm24(channels, sampleRate);
+}
+
+function encodeFloat(channels, sampleRate) {
+  const nCh = channels.length;
+  const len = channels[0].length;
+  const dataSize = len * nCh * 4;
+  // RIFF + fmt (18 tavua, cbSize 0) + fact + data
+  const head = 12 + 8 + 18 + 12 + 8;
+  const buf = new ArrayBuffer(head + dataSize);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, head - 8 + dataSize, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 18, true);
+  v.setUint16(20, 3, true);                       // WAVE_FORMAT_IEEE_FLOAT
+  v.setUint16(22, nCh, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * nCh * 4, true);
+  v.setUint16(32, nCh * 4, true);
+  v.setUint16(34, 32, true);
+  v.setUint16(36, 0, true);                       // cbSize
+  str(38, 'fact'); v.setUint32(42, 4, true); v.setUint32(46, len, true);
+  str(50, 'data'); v.setUint32(54, dataSize, true);
+  // Otsake on 58 tavua (ei jaollinen neljällä), joten kirjoitetaan DataView'llä.
+  let o = head;
+  for (let i = 0; i < len; i++) {
+    for (let c = 0; c < nCh; c++) { v.setFloat32(o, channels[c][i], true); o += 4; }
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+function encodePcm24(channels, sampleRate) {
   const nCh = channels.length;
   const len = channels[0].length;
   const bytesPerSample = 3;

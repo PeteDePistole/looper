@@ -43,6 +43,13 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 
 Raita 1 määrittää loopin pituuden, ja muut raidat voivat aloittaa vasta sen jälkeen. Kaikki loopit ovat täsmälleen yhtä pitkiä kuin ensimmäinen. Muilla raidoilla yksi nauhoituspainallus riittää: raita nauhoittaa tasan yhden kierroksen ja siirtyy itse toistoon (nappi näyttää tiimalasia nauhoituksen ajan). Stop keskeyttää nauhoituksen. Lisää kerroksia saat dubbaamalla.
 
+**Äänenlaatu:**
+
+- **Ei puheäänen käsittelyä:** syntikan ääni tallentuu sellaisenaan stereona. Kaiunpoisto, kohinanpoisto, automaattinen tasonsäätö ja äänen eristys ovat pois päältä.
+- **Laitteen oma näytetaajuus:** äänimoottori käynnistyy laitteen omalla näytetaajuudella, jolloin taajuusmuunnosta ei tarvita. Jos laite vaihtuu ja sen taajuus on eri, ääni käynnistyy kerran uudelleen ja loopit säilyvät. Tilan näet äänitulon tilariviltä ("ei taajuusmuunnosta").
+- **Häviötön tallennus:** nauhoitus, sessiot ja trimmaus käsittelevät ääntä 32-bittisenä liukulukuna ilman leikkausta.
+- **WAV-vienti:** oletuksena 32-bit float (häviötön). 24-bit on yhteensopivin vaihtoehto.
+
 **Trimmaus:** Raidan 1 valikosta (⋯) löytyy kohta *Trimmaa loop*.
 
 - **Karkea säätö:** siirrä alkua ja loppua yleiskuvan kahvoilla.
@@ -60,7 +67,7 @@ js/audio/engine.js            pääsäie: AudioContext, sisääntulo, viestit, p
 js/ui/track.js                raitanäkymä + canvas-aaltomuoto
 js/ui/sheet.js                paneelit ja lomakeapurit
 js/io/storage.js              sessiot IndexedDB:hen
-js/io/wav.js                  24-bit WAV, miksaus ja stemit
+js/io/wav.js                  WAV (32-bit float tai 24-bit), miksaus ja stemit
 js/main.js                    kokoaa sovelluksen
 ```
 

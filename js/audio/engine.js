@@ -1,6 +1,25 @@
 // Pääsäikeen puoli äänimoottorista: AudioContext, sisääntulo, viestit workletille.
 
 export const ST = { EMPTY: 0, REC: 1, CLOSING: 2, PLAY: 3, DUB: 4, STOP: 5 };
+
+/** Äänivirran näytetaajuus (0, jos selain ei kerro sitä). */
+function streamRate(stream) {
+  try {
+    const tr = stream.getAudioTracks()[0];
+    const s = tr && tr.getSettings ? tr.getSettings() : {};
+    const r = s.sampleRate | 0;
+    return r >= 8000 && r <= 192000 ? r : 0;
+  } catch { return 0; }
+}
+
+/** Luo äänikonteksti halutulla näytetaajuudella; jos ei onnistu, oletustaajuudella. */
+function createContext(rate) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (rate) {
+    try { return new AC({ latencyHint: 'interactive', sampleRate: rate }); } catch { /* ei tukea */ }
+  }
+  return new AC({ latencyHint: 'interactive' });
+}
 // Raitojen enimmäismäärä. Moottori varaa nämä heti; käyttöliittymä näyttää
 // niistä vain lisätyt (tyhjät raidat eivät kuormita äänisäiettä).
 export const MAX_TRACKS = 8;
@@ -39,8 +58,10 @@ export class Engine extends EventTarget {
     if (mic && micFirst) {
       try { early = await this.acquire(this.preferredDevice); } catch (e) { micError = e; }
     }
-    const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AC({ latencyHint: 'interactive' });
+    // Paras laatu: äänimoottori ajetaan laitteen omalla näytetaajuudella, jolloin
+    // selaimen ei tarvitse muuntaa taajuutta (muunnos heikentää ääntä hieman).
+    const want = (early && streamRate(early)) || this.preferredRate || 0;
+    const ctx = createContext(want);
     this.ctx = ctx;
     const resumed = ctx.resume();
     ctx.addEventListener('statechange', () => this.dispatchEvent(new CustomEvent('inputstate')));
@@ -79,6 +100,8 @@ export class Engine extends EventTarget {
     const data = hasLoops ? await this.dump().catch(() => null) : null;
     const hadMic = this.hasMic || this.inputLost;
     this.preferredDevice = this.inputDeviceId || this.preferredDevice;
+    const r = this.micStream ? streamRate(this.micStream) : 0;
+    if (r) { this.preferredRate = r; this.rateTried = r; }
     this.closeMic();
     const old = this.ctx;
     try { this.node.disconnect(); } catch { /* */ }
@@ -109,11 +132,15 @@ export class Engine extends EventTarget {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('Selain ei tue äänen sisääntuloa');
     }
+    // Ei mitään puheäänen käsittelyä: syntikan ääni sellaisenaan, stereona,
+    // laitteen omalla näytetaajuudella ja suurimmalla bittisyvyydellä.
     const base = {
       echoCancellation: false,
       noiseSuppression: false,
       autoGainControl: false,
+      voiceIsolation: false,
       channelCount: { ideal: 2 },
+      sampleSize: { ideal: 24 },
     };
     try {
       return await navigator.mediaDevices.getUserMedia({
@@ -217,6 +244,17 @@ export class Engine extends EventTarget {
   }
 
   /** Vianetsintätiedot: sisääntulon ja AudioContextin tila. */
+  /**
+   * Laitteen näytetaajuus, jos se poikkeaa äänimoottorin taajuudesta ja
+   * sovitusta ei ole vielä yritetty. Silloin kannattaa käynnistää ääni
+   * uudelleen (restart), jolloin moottori luodaan laitteen taajuudella.
+   */
+  get rateMismatch() {
+    const r = this.micStream ? streamRate(this.micStream) : 0;
+    if (!r || !this.ctx || r === this.ctx.sampleRate || r === this.rateTried) return 0;
+    return r;
+  }
+
   inputInfo() {
     const ctx = this.ctx;
     const tr = this.micStream && this.micStream.getAudioTracks()[0];

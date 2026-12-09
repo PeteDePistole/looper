@@ -76,6 +76,7 @@ async function boot() {
     // Laitetunniste voi vaihtua: etsi tallennettu laite nimellä, jos avautui eri laite.
     await restorePreferredInput();
     toast('input', 'Sisääntulo: ' + (engine.inputLabel || 'yhdistetty'), 'ok');
+    await matchInputRate();
   }
   setupInputWatch();
   store.requestPersistence();
@@ -93,8 +94,20 @@ function applyEngineSettings() {
 }
 
 /** Rakenna äänimoottori uudelleen nykyiselle äänireitille; loopit säilyvät. */
-async function restartAudio() {
-  toast('wait', 'Käynnistetään ääni uudelleen');
+/**
+ * Paras laatu: jos äänitulolaite toimii eri näytetaajuudella kuin äänimoottori,
+ * käynnistä moottori uudelleen laitteen taajuudella (loopit säilyvät).
+ */
+async function matchInputRate() {
+  const r = engine.rateMismatch;
+  if (!r) return;
+  const busy = engine.state && engine.state.tracks.some((t) => t.s === ST.REC || t.s === ST.CLOSING || t.s === ST.DUB);
+  if (busy) return;
+  await restartAudio(`Sovitetaan näytetaajuus laitteelle: ${r / 1000} kHz`);
+}
+
+async function restartAudio(msg = 'Käynnistetään ääni uudelleen') {
+  toast('wait', msg);
   try {
     const res = await engine.restart();
     applyEngineSettings();
@@ -305,6 +318,7 @@ async function selectInput(dev) {
     saveSettings();
     markNewInput(false);
     toast('input', 'Sisääntulo: ' + (label || 'yhdistetty'), 'ok');
+    await matchInputRate();
   } catch (e) {
     console.warn(e);
     toast('alert', 'Laitetta ei saatu käyttöön', 'warn', 2400);
@@ -438,7 +452,8 @@ function openInput() {
         s.sampleRate ? `Laite ${s.sampleRate} Hz` : null,
         s.channelCount ? `${s.channelCount} kan.` : null,
         s.readyState === 'live' ? (s.muted ? 'mykistetty' : 'aktiivinen') : (engine.hasMic ? 'päättynyt' : null),
-        `Ääni ${s.ctxRate} Hz, ${ctxTxt}`,
+        `Ääni ${s.ctxRate} Hz / 32-bit float, ${ctxTxt}`,
+        s.sampleRate ? (s.sampleRate === s.ctxRate ? 'ei taajuusmuunnosta' : 'taajuusmuunnos käytössä') : null,
       ].filter(Boolean).join(' · ');
     }, 100);
 
@@ -898,9 +913,10 @@ function openExport() {
       const data = await engine.dump();
       const r = renderSession(data, { masterVol: settings.masterVol });
       const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '');
+      const bits = settings.wavBits === 24 ? 24 : 32;
       files = {
-        mix: [new File([encodeWav(r.mix, data.sr)], `loopper_${stamp}_mix.wav`, { type: 'audio/wav' })],
-        stems: r.stems.map((s) => new File([encodeWav([s.l, s.r], data.sr)], `loopper_${stamp}_${s.i + 1}.wav`, { type: 'audio/wav' })),
+        mix: [new File([encodeWav(r.mix, data.sr, bits)], `loopper_${stamp}_mix.wav`, { type: 'audio/wav' })],
+        stems: r.stems.map((s) => new File([encodeWav([s.l, s.r], data.sr, bits)], `loopper_${stamp}_${s.i + 1}.wav`, { type: 'audio/wav' })),
       };
       return files;
     };
@@ -927,12 +943,24 @@ function openExport() {
       });
       return b;
     };
+    const buttons = h('div', { class: 'row export' },
+      exportBtn('mix', 'mix', 'Miksaus'),
+      exportBtn('stems', 'stems', 'Raidat erikseen'),
+    );
     body.append(
       h('p', { class: 'hint' }, 'Ensimmäinen napautus valmistelee tiedoston, toinen avaa jakovalikon.'),
-      h('div', { class: 'row export' },
-        exportBtn('mix', 'mix', 'Miksaus'),
-        exportBtn('stems', 'stems', 'Raidat erikseen'),
-      ),
+      buttons,
+      section('gain', 'Bittisyvyys'),
+      segmented([
+        { value: 32, label: '32-bit float', name: '32-bit float: häviötön, paras laatu' },
+        { value: 24, label: '24-bit', name: '24-bit PCM: yhteensopivin' },
+      ], settings.wavBits === 24 ? 24 : 32, (v) => {
+        settings.wavBits = v; saveSettings();
+        // muoto vaihtui: valmistellut tiedostot tehdään uudelleen
+        files = null;
+        buttons.replaceChildren(exportBtn('mix', 'mix', 'Miksaus'), exportBtn('stems', 'stems', 'Raidat erikseen'));
+      }),
+      h('p', { class: 'hint' }, `32-bit float on häviötön: tiedosto on täsmälleen sitä, mitä Loopper nauhoitti. 24-bit sopii, jos vastaanottava sovellus ei avaa float-tiedostoja. Näytetaajuus ${engine.sampleRate / 1000} kHz.`),
     );
   });
 }
