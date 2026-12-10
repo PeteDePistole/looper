@@ -460,6 +460,15 @@ function openInput() {
     inputSheetRefresh = render;
     sheet.onClose = () => { inputSheetRefresh = null; clearInterval(tick); };
 
+    // Tulotaso: otsikko ja dB-lukema samalla rivillä, säädin alla.
+    const gainSlider = slider({
+      bare: true, name: 'Tulotaso (dB)', min: 0, max: 2, step: 0.01, value: settings.inGain,
+      format: (v) => (v === 0 ? '−∞' : (20 * Math.log10(v)).toFixed(1)) + ' dB',
+      onInput: (v) => { settings.inGain = v; engine.setGlobal('inGain', v); saveSettings(); },
+    });
+    const gainHead = section('gain', 'Tulotaso');
+    gainHead.append(gainSlider.valueEl);
+
     const restartBtn = iconBtn('refresh', 'Käynnistä ääni uudelleen (loopit säilyvät)', async () => {
       restartBtn.disabled = true;
       await restartAudio();
@@ -483,12 +492,8 @@ function openInput() {
       noSignal,
       h('div', { class: 'row' }, restartBtn),
       h('hr'),
-      section('gain', 'Tulotaso'),
-      slider({
-        icon: 'gain', label: 'Tulotaso', name: 'Tulotaso (dB)', min: 0, max: 2, step: 0.01, value: settings.inGain,
-        format: (v) => (v === 0 ? '−∞' : (20 * Math.log10(v)).toFixed(1)) + ' dB',
-        onInput: (v) => { settings.inGain = v; engine.setGlobal('inGain', v); saveSettings(); },
-      }),
+      gainHead,
+      gainSlider,
       segmented(
         [{ value: true, icon: 'phones', name: 'Monitori päällä', label: 'Monitori päällä' }, { value: false, icon: 'mute', name: 'Monitori pois', label: 'Pois' }],
         settings.monitor, (v) => setMonitor(v),

@@ -57,7 +57,7 @@ export function iconBtn(iconName, name, onClick, cls = 'btn icon', label = '') {
 }
 
 /** Liukusäädin: kuvake ja nimi ylhäällä, lukuarvo oikealla, säädin alla. */
-export function slider({ icon, name, label, min, max, step, value, format, onInput }) {
+export function slider({ icon, name, label, min, max, step, value, format, onInput, bare = false }) {
   const out = h('span', { class: 'val' }, format ? format(value) : '');
   const input = h('input', { type: 'range', min, max, step, value, 'aria-label': name, title: name });
   input.addEventListener('input', () => {
@@ -65,10 +65,14 @@ export function slider({ icon, name, label, min, max, step, value, format, onInp
     if (format) out.textContent = format(v);
     onInput(v);
   });
-  const row = h('label', { class: 'field' },
-    h('span', { class: 'f-ico', html: icons[icon] }),
-    h('span', { class: 'f-name' }, label || name),
-    out, input);
+  // bare: pelkkä säädin; lukuarvo (row.valueEl) sijoitetaan muualle, esim. osion otsikkoon.
+  const row = bare
+    ? h('label', { class: 'field bare' }, input)
+    : h('label', { class: 'field' },
+      h('span', { class: 'f-ico', html: icons[icon] }),
+      h('span', { class: 'f-name' }, label || name),
+      out, input);
+  row.valueEl = out;
   row.setValue = (v) => { input.value = v; if (format) out.textContent = format(v); };
   return row;
 }

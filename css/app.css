@@ -497,3 +497,5 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .tbtn.stop-all .hold-fill { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--rec); pointer-events: none; }
 .tbtn.stop-all.holding .hold-fill { width: 100%; transition: width var(--hold, 1000ms) linear; }
 .tbtn.stop-all.holding { background: var(--surface); }
+.section .val { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; text-transform: none; letter-spacing: 0; }
+.field.bare { grid-template-columns: minmax(0, 1fr); }
