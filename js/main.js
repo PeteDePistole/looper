@@ -295,7 +295,7 @@ function drawLoop(st, el) {
       const moving = mt.s === ST.PLAY || mt.s === ST.DUB;
       ph = ((mt.pos + (moving ? el : 0)) % st.master) / st.master;
     } else {
-      ph = ((st.frame + el) % st.master) / st.master;
+      ph = st.halted ? 0 : ((st.frame + el) % st.master) / st.master;
     }
   }
   if (txt !== loopTxt) { loopTxt = txt; txtEl.textContent = txt; }

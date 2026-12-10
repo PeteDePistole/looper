@@ -86,6 +86,8 @@ class LooperProcessor extends AudioWorkletProcessor {
     // bars > 0: ensimmäisen loopin pituus on kiinteä (tahteina), nauhoitus sulkeutuu itse
     this.met = { on: false, bpm: 120, beats: 4, vol: 0.6, countIn: true, quant: true, bars: 0, origin: 0 };
     this.gridStart = 0; this.loopBeats = 0;
+    // halted: master-stop pysäytti kellon; seuraava toisto/nauhoitus alkaa loopin alusta
+    this.halted = false;
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
 
@@ -96,7 +98,7 @@ class LooperProcessor extends AudioWorkletProcessor {
     switch (d.type) {
       case 'tap': if (t) this.tap(t, c); break;
       case 'stop': if (t) this.stopTrack(t, c); break;
-      case 'play': if (t && t.state === ST.STOP) this.playTrack(t, c); break;
+      case 'play': if (t && t.state === ST.STOP) { this.resume(c); this.playTrack(t, c); } break;
       case 'clear': if (t) this.clearTrack(t); break;
       case 'remove': if (t) this.removeTrack(t); break;
       case 'retrim': this.retrim(d, c); break;
@@ -109,8 +111,10 @@ class LooperProcessor extends AudioWorkletProcessor {
         for (const x of this.tracks) {
           if (x.state === ST.PLAY || x.state === ST.DUB || x.state === ST.REC || x.state === ST.CLOSING) this.stopTrack(x, c);
         }
+        if (this.master) this.halted = true;
         break;
       case 'playAll':
+        this.resume(c);
         for (const x of this.tracks) if (x.state === ST.STOP) this.playTrack(x, c);
         break;
       case 'clearAll': for (const x of this.tracks) this.clearTrack(x); break;
@@ -129,12 +133,12 @@ class LooperProcessor extends AudioWorkletProcessor {
   // ------------------------------------------------------- raidan tilakone
   tap(t, c) {
     switch (t.state) {
-      case ST.EMPTY: this.startRec(t, c); break;
+      case ST.EMPTY: this.resume(c); this.startRec(t, c); break;
       case ST.REC: if (!t.rec || !t.rec.fixedLen) this.closeRec(t, c, false); break;  // kiinteä pituus sulkeutuu itse
       case ST.CLOSING: break;
       case ST.PLAY: if (!t.rec) this.startDub(t, c); break;
       case ST.DUB: this.stopDub(t, c); break;
-      case ST.STOP: this.playTrack(t, c); break;
+      case ST.STOP: this.resume(c); this.playTrack(t, c); break;
     }
   }
 
@@ -234,7 +238,7 @@ class LooperProcessor extends AudioWorkletProcessor {
     if (this.master) {
       const nb = this.gridBeats();
       bpm = 60 * sampleRate * nb / this.master;
-      beat = Math.floor(mod(c - this.gridStart, this.master) / (this.master / nb)) % m.beats;
+      if (!this.halted) beat = Math.floor(mod(c - this.gridStart, this.master) / (this.master / nb)) % m.beats;
     } else if (m.on && c >= m.origin) {
       beat = Math.floor((c - m.origin) / this.beatLen()) % m.beats;
     }
@@ -342,6 +346,20 @@ class LooperProcessor extends AudioWorkletProcessor {
     t.state = ST.STOP;
   }
 
+  // Master-stopin jälkeen kello käynnistyy uudelleen hetkestä c: loopin alku osuu
+  // hetkeen c ja jokainen raita säilyttää oman vaiheensa suhteessa masteriin.
+  resume(c) {
+    if (!this.halted) return;
+    this.halted = false;
+    const L = this.master, g = this.gridStart;
+    if (!L) return;
+    for (const x of this.tracks) {
+      if (!x.len || x.rec) continue;
+      x.start = this.isSynced(x) ? c + mod(x.start - g, L) - L : c;
+    }
+    this.gridStart = c;
+  }
+
   playTrack(t, c) {
     if (!t.len) return;
     if (!this.isSynced(t)) t.start = c;      // vapaa raita alkaa alusta
@@ -403,6 +421,7 @@ class LooperProcessor extends AudioWorkletProcessor {
   updateMaster() {
     if (this.master && this.tracks.every((x) => x.state === ST.EMPTY)) {
       this.master = 0; this.masterTrack = -1; this.loopBeats = 0;
+      this.halted = false;
       this.met.origin = currentFrame;
     }
   }
@@ -519,6 +538,7 @@ class LooperProcessor extends AudioWorkletProcessor {
       ? this.tracks[this.masterTrack] : this.tracks.find((x) => x.len);
     this.gridStart = ref ? ref.start : c;
     this.loopBeats = d.loopBeats || 0;
+    this.halted = !!this.master;   // ladattu sessio on pysähdyksissä, toisto alkaa alusta
     this.updateMaster();
   }
 
@@ -744,7 +764,7 @@ class LooperProcessor extends AudioWorkletProcessor {
     // naksu omaan puskuriin: master-voimakkuus ei vaikuta siihen
     const cl = this.clk && this.clk.length === n ? this.clk : (this.clk = new Float32Array(n));
     cl.fill(0);
-    if (this.met.on && !this.cal) this.renderClick(cl, c0, n);
+    if (this.met.on && !this.cal && !this.halted) this.renderClick(cl, c0, n);
 
     const mv = this.masterVol;
     let op = 0;
@@ -784,7 +804,10 @@ class LooperProcessor extends AudioWorkletProcessor {
       tracks[t.i] = {
         s: t.state,
         len: t.len,
-        pos: t.len ? mod(c - t.start, t.len) : 0,
+        // pysäytettynä näytetään kohta, josta toisto jatkuu
+        pos: !t.len ? 0 : this.halted && !t.rec
+          ? (this.isSynced(t) ? mod(this.gridStart - t.start, t.len) : 0)
+          : mod(c - t.start, t.len),
         rl: t.state === ST.REC && t.rec ? Math.max(0, c - t.rec.start) : 0,
         u: t.undo.length,
         r: t.redo.length,
@@ -798,7 +821,7 @@ class LooperProcessor extends AudioWorkletProcessor {
       }
     }
     this.port.postMessage({
-      type: 'state', frame: c, sr: sampleRate, master: this.master, mt: this.masterTrack,
+      type: 'state', frame: c, sr: sampleRate, master: this.master, mt: this.masterTrack, halted: this.halted,
       maxLen: this.maxLen, inPeak: this.inPeak, outPeak: this.outPeak, tracks, peaks,
       met: this.metState(c),
     });

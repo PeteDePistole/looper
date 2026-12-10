@@ -33,7 +33,7 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 | ▶ | Soita pysäytetty raita |
 | ■ (raidalla) | Stop heti kosketuksesta. Pito ~1 s tyhjentää raidan (punainen viiva täyttyy). |
 | + (yläpalkki) | Lisää raita (enintään 8). Raitamäärä muistetaan; yli 3 raitaa vierii. |
-| ▶ ■ (yläpalkki) | Soita kaikki / Pysäytä kaikki: pidä ■ pohjassa 1 s, niin kaikki loopit pysähtyvät (punainen viiva täyttyy). Näppäimistöllä välilyönti / Esc tai 0. |
+| ▶ ■ (yläpalkki) | Soita kaikki / Pysäytä kaikki: pidä ■ pohjassa 1 s, niin kaikki loopit ja master-kello pysähtyvät (punainen viiva täyttyy). Seuraava toisto tai nauhoitus alkaa loopin alusta, ja raidat pysyvät tahdissa keskenään. Näppäimistöllä välilyönti / Esc tai 0. |
 | Metronomi (yläpalkki) | Napautus: naksu päälle/pois (näppäin M). Pitkä painallus tai BPM-luku vieressä: metronomin asetukset. Pisteet näyttävät iskun tahdissa, esilaskennassa luku on punainen. Asetuksissa tempo (myös numerona), tahtilaji ja ensimmäisen loopin pituus tahteina: kiinteällä pituudella raita 1 sulkeutuu itse. |
 | ↶ ↷ | Kumoa / palauta kerros (3 kerrosta) |
 | Kaiutin + × / maalitaulu | Mykistä / soolo |
