@@ -670,6 +670,14 @@ function openMetronome() {
     const firstLocked = h('p', { class: 'hint' }, 'Loop on jo olemassa. Tyhjennä raidat, niin voit määrittää uuden pituuden ja tempon.');
     renderLength();
 
+    // Voimakkuus: otsikko ja prosenttilukema samalla rivillä, säädin alla.
+    const volSlider = slider({
+      bare: true, name: 'Metronomin voimakkuus', min: 0, max: 1, step: 0.01, value: settings.met.vol,
+      format: (v) => Math.round(v * 100) + ' %', onInput: (v) => setMet('vol', v),
+    });
+    const volHead = section('volume', 'Voimakkuus');
+    volHead.append(volSlider.valueEl);
+
     body.append(
       onSeg,
       h('hr'),
@@ -682,11 +690,8 @@ function openMetronome() {
       section('loop', 'Ensimmäinen loop'),
       firstLoop, firstLocked,
       h('hr'),
-      section('volume', 'Naksu'),
-      slider({
-        icon: 'volume', label: 'Voimakkuus', name: 'Metronomin voimakkuus', min: 0, max: 1, step: 0.01, value: settings.met.vol,
-        format: (v) => Math.round(v * 100) + ' %', onInput: (v) => setMet('vol', v),
-      }),
+      volHead,
+      volSlider,
     );
 
     let locked = null;
