@@ -484,7 +484,6 @@ function openInput() {
       info,
       noSignal,
       h('div', { class: 'row' }, restartBtn),
-      h('p', { class: 'hint' }, 'Kytke syntikka (esim. OP-Z) USB-C:hen ja valitse se listasta. Valinta muistetaan, ja laite otetaan käyttöön automaattisesti, kun se kytketään. iPhonessa varmin tapa on kytkeä syntikka ennen sovelluksen käynnistystä.'),
       h('hr'),
       section('gain', 'Taso'),
       slider({
