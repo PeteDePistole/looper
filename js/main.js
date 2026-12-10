@@ -745,10 +745,12 @@ function openTrack(i) {
 function openSettings() {
   openSheet('gear', 'Asetukset', (body, sheet) => {
     const latSlider = slider({
-      icon: 'latency', label: 'Latenssin korjaus', name: 'Latenssin korjaus (ms)', min: 0, max: 250, step: 1, value: settings.latencyMs,
+      bare: true, name: 'Latenssin korjaus (ms)', min: 0, max: 250, step: 1, value: settings.latencyMs,
       format: (v) => v + ' ms',
       onInput: (v) => { settings.latencyMs = v; engine.setLatencySeconds(v / 1000); saveSettings(); },
     });
+    const latHead = section('latency', 'Latenssin korjaus');
+    latHead.append(latSlider.valueEl);
     const calBtn = iconBtn('metronome', 'Kalibroi: soita lyhyt nuotti jokaisen korkean naksun kohdalla', () => {
       calBtn.disabled = true;
       calBtn.classList.add('busy');
@@ -770,7 +772,7 @@ function openSettings() {
     sheet.onClose = () => engine.removeEventListener('cal', onCal);
 
     body.append(
-      section('latency', 'Ajoitus'),
+      latHead,
       latSlider,
       h('div', { class: 'row center cal-row' }, calBtn,
         h('p', { class: 'hint' }, 'Soita lyhyt nuotti jokaisen korkean naksun kohdalla.')),
