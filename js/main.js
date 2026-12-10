@@ -477,7 +477,6 @@ function openInput() {
         }, 'btn icon', 'Yhdistä uudelleen')),
       h('hr'),
       section('gain', 'Signaali'),
-      h('p', { class: 'hint' }, 'Laitteen kanavat (suoraan laitteelta):'),
       chans,
       chanSel,
       h('div', { class: 'field' }, h('span', { class: 'f-ico', html: icons.loop }), h('span', { class: 'f-name' }, 'Looperiin'), levelDb, level),
