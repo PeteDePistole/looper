@@ -494,10 +494,6 @@ function openInput() {
       h('hr'),
       gainHead,
       gainSlider,
-      segmented(
-        [{ value: true, icon: 'phones', name: 'Monitori päällä', label: 'Monitori päällä' }, { value: false, icon: 'mute', name: 'Monitori pois', label: 'Pois' }],
-        settings.monitor, (v) => setMonitor(v),
-      ),
     );
     render();
   });
