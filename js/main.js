@@ -723,7 +723,8 @@ function openTrack(i) {
   const p = tv.params;
   const pct = (v) => Math.round(v * 100);
   openSheet('more', `Raita ${i + 1}`, (body) => {
-    body.append(
+    // Piilotetut kohdat ovat null: suodatetaan pois, ettei "null" näy tekstinä.
+    body.append(...[
       slider({ icon: 'layers', label: 'Layers', name: 'Layers – vanhojen kerrosten säilyminen dubatessa', min: 0, max: 1, step: 0.01, value: p.layers, format: (v) => pct(v) + ' %', onInput: (v) => tv.set('layers', v) }),
       slider({ icon: 'volume', label: 'Voimakkuus', name: 'Voimakkuus', min: 0, max: 1, step: 0.01, value: p.vol, format: (v) => pct(v) + ' %', onInput: (v) => tv.set('vol', v) }),
       slider({
@@ -740,8 +741,7 @@ function openTrack(i) {
         holdButton('trash', 'Pidä pohjassa: tyhjennä raita', () => { engine.clear(i); toast('trash', 'Raita tyhjennetty'); }, { label: 'Tyhjennä raita' })),
       tracks.length > 1 ? h('div', { class: 'row' },
         holdButton('x', 'Pidä pohjassa: poista raita', () => { closeSheet(); removeTrack(i); }, { label: 'Poista raita' })) : null,
-      tracks.length > 1 ? h('p', { class: 'hint' }, 'Poisto tyhjentää raidan ja siirtää seuraavat raidat ylöspäin.') : null,
-    );
+    ].filter(Boolean));
   });
 }
 
