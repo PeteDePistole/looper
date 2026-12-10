@@ -28,7 +28,7 @@ const PEAK_STEP = 32768;     // näytettä / lohko huippujen laskennassa
 const DUMP_STEP = 262144;    // näytettä / lohko viennissä
 
 const ST = { EMPTY: 0, REC: 1, CLOSING: 2, PLAY: 3, DUB: 4, STOP: 5 };
-const TRACK_PARAMS = new Set(['vol', 'pan', 'mute', 'solo', 'layers', 'sync']);
+const TRACK_PARAMS = new Set(['vol', 'pan', 'mute', 'solo', 'layers', 'sync', 'hold']);
 const GLOBAL_PARAMS = new Set(['monitor', 'inGain', 'latency', 'masterVol']);
 const MET_PARAMS = new Set(['on', 'bpm', 'beats', 'vol', 'countIn', 'quant', 'bars']);
 
@@ -45,6 +45,7 @@ class Track {
   constructor(i) {
     this.i = i;
     this.vol = 0.8; this.pan = 0; this.mute = false; this.solo = false;
+    this.hold = false; // aaltoa painetaan: vain painetut raidat kuuluvat (ei tallenneta)
     this.layers = 0.92; this.sync = true;
     this.g = 0;
     this.peaks = new Float32Array(BINS);
@@ -615,10 +616,10 @@ class LooperProcessor extends AudioWorkletProcessor {
   }
 
   // -------------------------------------------------------------- toisto
-  renderTrack(t, oL, oR, c0, n, anySolo) {
+  renderTrack(t, oL, oR, c0, n, anySolo, anyHold) {
     const L = t.len;
     if (!L) return;
-    const audible = t.playing && !t.mute && (!anySolo || t.solo);
+    const audible = t.playing && (anyHold ? t.hold : !t.mute && (!anySolo || t.solo));
     const target = audible ? t.vol : 0;
     if (target === 0 && t.g < 1e-5) { t.g = 0; return; }
     const src = t.rec ? t.rec.sc : t;
@@ -722,6 +723,8 @@ class LooperProcessor extends AudioWorkletProcessor {
 
     let anySolo = false;
     for (const t of this.tracks) if (t.solo && t.len) { anySolo = true; break; }
+    let anyHold = false;
+    for (const t of this.tracks) if (t.hold && t.len) { anyHold = true; break; }
 
     // kiinteän pituuden nauhoitus sulkeutuu itse, näytteen tarkkuudella ennen toistoa
     for (const t of this.tracks) {
@@ -732,7 +735,7 @@ class LooperProcessor extends AudioWorkletProcessor {
     }
 
     for (const t of this.tracks) {
-      this.renderTrack(t, oL, oR, c0, n, anySolo);
+      this.renderTrack(t, oL, oR, c0, n, anySolo, anyHold);
       this.writeTrack(t, iL, iR, c0, n);
     }
 

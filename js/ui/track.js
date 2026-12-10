@@ -89,6 +89,31 @@ export class TrackView {
     $('.t-more').addEventListener('click', () => onOpen(i));
 
     new ResizeObserver(() => this.resize()).observe($('.t-wave'));
+    this.setupHold($('.t-wave'));
+  }
+
+  // Aallon painaminen: muut raidat hiljenevät niin kauan kuin aalto on pohjassa.
+  // Jokainen raita seuraa omaa kosketustaan, joten useita voi pitää pohjassa yhtä aikaa.
+  setupHold(wave) {
+    let pid = null;
+    const release = (e) => {
+      if (pid === null || (e && e.pointerId !== pid)) return;
+      pid = null;
+      wave.classList.remove('held');
+      this.engine.setParam(this.i, 'hold', false);
+    };
+    wave.addEventListener('pointerdown', (e) => {
+      if (pid !== null) return;
+      e.preventDefault();
+      pid = e.pointerId;
+      try { wave.setPointerCapture(pid); } catch { /* ei kaappausta */ }
+      wave.classList.add('held');
+      this.engine.setParam(this.i, 'hold', true);
+    });
+    wave.addEventListener('pointerup', release);
+    wave.addEventListener('pointercancel', release);
+    wave.addEventListener('lostpointercapture', release);
+    wave.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   // Stop laukeaa heti. Pohjassa pitäminen ~1 s tyhjentää raidan.

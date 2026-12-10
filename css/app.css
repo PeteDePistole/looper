@@ -280,6 +280,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 
 .t-wave { grid-area: wave; position: relative; min-height: 0; margin: 14px 18px; }
 .t-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.t-wave { cursor: pointer; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; border-radius: var(--r); transition: background .1s; }
+.t-wave.held { outline: 1px solid var(--ink); outline-offset: 6px; }
 
 .t-ctrl {
   grid-area: ctrl;

@@ -37,6 +37,7 @@ Päänäkymässä ei ole näkyvää tekstiä, vain kuvakkeita ja lukuja. Sivupan
 | Metronomi (yläpalkki) | Napautus: naksu päälle/pois (näppäin M). Pitkä painallus tai BPM-luku vieressä: metronomin asetukset. Pisteet näyttävät iskun tahdissa, esilaskennassa luku on punainen. Asetuksissa tempo (myös numerona), tahtilaji ja ensimmäisen loopin pituus tahteina: kiinteällä pituudella raita 1 sulkeutuu itse. |
 | ↶ ↷ | Kumoa / palauta kerros (3 kerrosta) |
 | Kaiutin + × / maalitaulu | Mykistä / soolo |
+| Aallon painaminen | Vain painetut loopit kuuluvat niin kauan kuin aalto on pohjassa (useita voi painaa yhtä aikaa) |
 | ••• | Raidan Layers, voimakkuus, pan, tyhjennys ja poisto (pito; seuraavat raidat siirtyvät ylöspäin) |
 | Kuulokkeet | Monitori päälle/pois |
 | Mikrofoni (yläpalkki) | Äänitulon valinta: lista laitteista (esim. USB-C:llä kytketty OP-Z), tulotaso ja monitori. Valinta muistetaan ja laite otetaan käyttöön automaattisesti, kun se kytketään. Punainen piste = uusi laite kytketty tai laite irrotettu. |
