@@ -483,7 +483,7 @@ function openInput() {
       noSignal,
       h('div', { class: 'row' }, restartBtn),
       h('hr'),
-      section('gain', 'Taso'),
+      section('gain', 'Tulotaso'),
       slider({
         icon: 'gain', label: 'Tulotaso', name: 'Tulotaso (dB)', min: 0, max: 2, step: 0.01, value: settings.inGain,
         format: (v) => (v === 0 ? '−∞' : (20 * Math.log10(v)).toFixed(1)) + ' dB',
