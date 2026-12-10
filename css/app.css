@@ -197,7 +197,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 .progress i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); }
 
 .spacer { flex: 1; }
-.transport { display: flex; gap: 8px; margin-right: 60px; } /* yhden napin (52 px + väli) verran vasemmalle */
+/* Siirrot vasemmalle (napin / ikonin verran) joustavat: kapeammalla näytöllä ne pienenevät, ettei mikään työnny reunan yli. */
+.transport { display: flex; gap: 8px; margin-right: clamp(0px, 100vw - 964px, 60px); }
 .tbtn {
   width: 52px; height: 44px; border-radius: var(--r);
   border: 1px solid var(--line-strong); background: transparent;
@@ -221,7 +222,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 .metro-info .beats i:first-child { width: 8px; border-radius: 3px; }
 .metro-info .beats i.on { background: var(--ink); }
 .metro-info.count .beats i.on { background: var(--rec); }
-.menu { display: flex; gap: 2px; }
+.menu { display: flex; gap: 2px; margin-right: clamp(0px, 100vw - 1024px, 42px); }
 
 /* ------------------------------------------------------------------ raidat */
 #tracks {
@@ -358,7 +359,6 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 }
 @media (max-width: 560px) {
   .logo, .tb-ico { display: none; }
-  .transport { margin-right: 0; }
   .meter { width: 56px; }
   .loopinfo { min-width: 60px; }
 }
