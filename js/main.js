@@ -769,27 +769,11 @@ function openSettings() {
     engine.addEventListener('cal', onCal);
     sheet.onClose = () => engine.removeEventListener('cal', onCal);
 
-    const inputState = h('span', { class: 'dot' + (engine.hasMic ? ' on' : ''), title: engine.inputLabel || '' });
-    const reconnect = iconBtn('input', 'Valitse äänitulolaite', () => openInput(), 'btn icon', 'Valitse');
-    const inputName = h('span', { class: 'f-name muted' }, engine.inputLabel || (engine.hasMic ? 'Yhdistetty' : 'Ei kytketty'));
-
     body.append(
       section('latency', 'Ajoitus'),
       latSlider,
       h('p', { class: 'hint' }, 'Kalibroi: soita lyhyt nuotti jokaisen korkean naksun kohdalla.'),
       h('div', { class: 'row' }, calBtn),
-      h('hr'),
-      section('input', 'Sisääntulo'),
-      h('div', { class: 'row center' }, inputState, inputName, h('span', { class: 'grow' }), reconnect),
-      slider({
-        icon: 'gain', label: 'Tulotaso', name: 'Tulotaso (dB)', min: 0, max: 2, step: 0.01, value: settings.inGain,
-        format: (v) => (v === 0 ? '−∞' : (20 * Math.log10(v)).toFixed(1)) + ' dB',
-        onInput: (v) => { settings.inGain = v; engine.setGlobal('inGain', v); saveSettings(); },
-      }),
-      segmented(
-        [{ value: true, icon: 'phones', name: 'Monitori päällä', label: 'Monitori päällä' }, { value: false, icon: 'mute', name: 'Monitori pois', label: 'Pois' }],
-        settings.monitor, (v) => setMonitor(v),
-      ),
       h('hr'),
       section('master', 'Ulostulo'),
       slider({
