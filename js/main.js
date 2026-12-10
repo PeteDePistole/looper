@@ -130,7 +130,7 @@ function ib(cls, name, iconName) {
 function buildUI() {
   const top = document.getElementById('topbar');
   top.innerHTML = `
-    <img class="logo" src="icons/logo.svg" alt="Loopper" title="Loopper" draggable="false">
+    <span class="logo" title="Loopper">${icons.logo}</span>
     <div class="tb-group" title="Sisääntulo">
       ${ib('icon-btn in-btn', 'Äänitulo: valitse laite', 'input')}
       <div class="meter" aria-label="Sisääntulon taso"><i></i></div>
