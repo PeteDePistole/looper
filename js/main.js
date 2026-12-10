@@ -406,14 +406,6 @@ function openInput() {
     const chans = h('div', { class: 'chans', 'aria-label': 'Laitteen kanavat' });
     const chanSel = h('div', { class: 'stack' });
     const info = h('p', { class: 'diag' });
-    const noSignal = h('div', { class: 'nosignal', hidden: true },
-      h('p', { class: 'hint' }, 'Looperiin ei tule ääntä. Kokeile järjestyksessä:'),
-      h('ol', { class: 'hint' },
-        h('li', {}, 'Soita syntikalla ja nosta sen äänenvoimakkuutta. Tarkista myös Tulotaso alempana.'),
-        h('li', {}, 'Jos laitteen kanavamittarit liikkuvat mutta Looperiin-mittari ei, valitse kanavapari, jossa ääni on.'),
-        h('li', {}, 'Jos mikään mittari ei liiku, paina Käynnistä ääni uudelleen. Loopit säilyvät.'),
-        h('li', {}, 'Irrota ja kytke kaapeli, valitse laite uudelleen ja käynnistä ääni uudelleen.')),
-    );
     let chanCount = 0;
     const buildChans = (n) => {
       chanCount = n;
@@ -429,7 +421,7 @@ function openInput() {
         );
       }
     };
-    let peak = 0, silentFor = 0;
+    let peak = 0;
     const chPeaks = new Float32Array(8);
     const tick = setInterval(() => {
       const p = lastState ? lastState.inPeak : 0;
@@ -437,8 +429,6 @@ function openInput() {
       const db = 20 * Math.log10(Math.max(peak, 1e-5));
       level.firstElementChild.style.width = meterW(peak);
       levelDb.textContent = peak > 1e-5 ? db.toFixed(0) + ' dB' : '−∞';
-      silentFor = p > 1e-4 ? 0 : silentFor + 0.1;
-      noSignal.hidden = !(engine.hasMic && silentFor > 4);
       const s = engine.inputInfo();
       const n = engine.hasMic ? Math.max(2, Math.min(8, s.channelCount || 2)) : 0;
       if (n !== chanCount) buildChans(n);
@@ -489,7 +479,6 @@ function openInput() {
       chans,
       chanSel,
       info,
-      noSignal,
       h('div', { class: 'row' }, restartBtn),
       h('hr'),
       gainHead,
