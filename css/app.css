@@ -197,7 +197,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 .progress i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); }
 
 .spacer { flex: 1; }
-.transport { display: flex; gap: 8px; }
+.transport { display: flex; gap: 8px; margin-right: 60px; } /* yhden napin (52 px + väli) verran vasemmalle */
 .tbtn {
   width: 52px; height: 44px; border-radius: var(--r);
   border: 1px solid var(--line-strong); background: transparent;
@@ -358,6 +358,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 }
 @media (max-width: 560px) {
   .logo, .tb-ico { display: none; }
+  .transport { margin-right: 0; }
   .meter { width: 56px; }
   .loopinfo { min-width: 60px; }
 }
