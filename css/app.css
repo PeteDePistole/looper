@@ -155,9 +155,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 #splash.gone { opacity: 0; pointer-events: none; }
 #splash.busy button { opacity: .4; pointer-events: none; }
 .splash-card { display: grid; gap: 56px; justify-items: center; }
-.splash-mark { display: grid; gap: 8px; width: 88px; }
-.splash-mark i { display: block; height: 3px; border-radius: 2px; background: var(--ink); }
-.splash-mark i:nth-child(2) { width: 62%; background: var(--muted); }
 .splash-actions { display: flex; align-items: center; gap: 20px; }
 .splash-btn {
   width: 72px; height: 72px; border-radius: 50%;
@@ -184,7 +181,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
   min-width: 0; min-height: 52px; padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
-.logo { font-size: 26px; display: grid; }
+.logo { display: block; height: 40px; width: auto; user-select: none; -webkit-user-drag: none; }
 .tb-group { display: flex; align-items: center; gap: 10px; }
 .tb-ico { font-size: 18px; color: var(--muted); display: grid; }
 
@@ -502,3 +499,4 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .cal-row { flex-wrap: nowrap; gap: 14px; }
 .cal-row .btn { flex: none; }
 .cal-row .hint { margin: 0; flex: 1; min-width: 0; }
+.splash-logo { display: block; width: min(240px, 56vw); height: auto; user-select: none; -webkit-user-drag: none; }
