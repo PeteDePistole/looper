@@ -733,9 +733,9 @@ function openTrack(i) {
           iconBtn('trim', 'Trimmaa loopin alku ja loppu', () => { closeSheet(); openTrimmer(engine); }, 'btn icon', 'Trimmaa loop'))
         : null,
       h('div', { class: 'row' },
-        holdButton('trash', 'Pidä pohjassa: tyhjennä raita', () => { engine.clear(i); toast('trash', 'Raita tyhjennetty'); }, { label: 'Tyhjennä raita (pidä pohjassa)' })),
+        holdButton('trash', 'Pidä pohjassa: tyhjennä raita', () => { engine.clear(i); toast('trash', 'Raita tyhjennetty'); }, { label: 'Tyhjennä raita' })),
       tracks.length > 1 ? h('div', { class: 'row' },
-        holdButton('x', 'Pidä pohjassa: poista raita', () => { closeSheet(); removeTrack(i); }, { label: 'Poista raita (pidä pohjassa)' })) : null,
+        holdButton('x', 'Pidä pohjassa: poista raita', () => { closeSheet(); removeTrack(i); }, { label: 'Poista raita' })) : null,
       tracks.length > 1 ? h('p', { class: 'hint' }, 'Poisto tyhjentää raidan ja siirtää seuraavat raidat ylöspäin.') : null,
     );
   });
@@ -809,7 +809,7 @@ function openSettings() {
       ),
       h('hr'),
       h('div', { class: 'row' },
-        holdButton('trash', 'Pidä pohjassa: tyhjennä kaikki raidat', () => { engine.clearAll(); toast('trash', 'Kaikki raidat tyhjennetty'); }, { label: 'Tyhjennä kaikki raidat (pidä pohjassa)' })),
+        holdButton('trash', 'Pidä pohjassa: tyhjennä kaikki raidat', () => { engine.clearAll(); toast('trash', 'Kaikki raidat tyhjennetty'); }, { label: 'Tyhjennä kaikki raidat' })),
       versionLine(),
     );
   });
