@@ -772,8 +772,8 @@ function openSettings() {
     body.append(
       section('latency', 'Ajoitus'),
       latSlider,
-      h('p', { class: 'hint' }, 'Kalibroi: soita lyhyt nuotti jokaisen korkean naksun kohdalla.'),
-      h('div', { class: 'row' }, calBtn),
+      h('div', { class: 'row center cal-row' }, calBtn,
+        h('p', { class: 'hint' }, 'Soita lyhyt nuotti jokaisen korkean naksun kohdalla.')),
       h('hr'),
       section('master', 'Ulostulo'),
       slider({

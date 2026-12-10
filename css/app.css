@@ -499,3 +499,6 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .tbtn.stop-all.holding { background: var(--surface); }
 .section .val { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; text-transform: none; letter-spacing: 0; }
 .field.bare { grid-template-columns: minmax(0, 1fr); }
+.cal-row { flex-wrap: nowrap; gap: 14px; }
+.cal-row .btn { flex: none; }
+.cal-row .hint { margin: 0; flex: 1; min-width: 0; }
