@@ -126,7 +126,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
 .meter.lg { grid-column: 1 / -1; width: 100%; height: 6px; border-radius: 3px; }
 .meter.lg i { transition: width .08s linear; }
 .chans { display: grid; gap: 6px; }
-.chans:empty { display: none; }
+.chans:empty, .stack:empty { display: none; }
 .chan { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chan .meter { width: 100%; height: 4px; }
 .diag { margin: -6px 0 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
