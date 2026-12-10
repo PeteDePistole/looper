@@ -687,7 +687,6 @@ function openMetronome() {
         icon: 'volume', label: 'Voimakkuus', name: 'Metronomin voimakkuus', min: 0, max: 1, step: 0.01, value: settings.met.vol,
         format: (v) => Math.round(v * 100) + ' %', onInput: (v) => setMet('vol', v),
       }),
-      h('p', { class: 'hint' }, 'Naksu kuuluu vain kuulokkeista, se ei tallennu looppiin eikä vientiin.'),
     );
 
     let locked = null;
