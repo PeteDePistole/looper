@@ -751,6 +751,13 @@ function openSettings() {
     });
     const latHead = section('latency', 'Latenssin korjaus');
     latHead.append(latSlider.valueEl);
+    const masterSlider = slider({
+      bare: true, name: 'Master-voimakkuus', min: 0, max: 1.2, step: 0.01, value: settings.masterVol,
+      format: (v) => Math.round(v * 100) + ' %',
+      onInput: (v) => { settings.masterVol = v; engine.setGlobal('masterVol', v); saveSettings(); },
+    });
+    const masterHead = section('master', 'Master');
+    masterHead.append(masterSlider.valueEl);
     const calBtn = iconBtn('metronome', 'Kalibroi: soita lyhyt nuotti jokaisen korkean naksun kohdalla', () => {
       calBtn.disabled = true;
       calBtn.classList.add('busy');
@@ -777,12 +784,8 @@ function openSettings() {
       h('div', { class: 'row center cal-row' }, calBtn,
         h('p', { class: 'hint' }, 'Soita lyhyt nuotti jokaisen korkean naksun kohdalla.')),
       h('hr'),
-      section('master', 'Ulostulo'),
-      slider({
-        icon: 'master', label: 'Master', name: 'Master-voimakkuus', min: 0, max: 1.2, step: 0.01, value: settings.masterVol,
-        format: (v) => Math.round(v * 100) + ' %',
-        onInput: (v) => { settings.masterVol = v; engine.setGlobal('masterVol', v); saveSettings(); },
-      }),
+      masterHead,
+      masterSlider,
       h('hr'),
       section('moon', 'Teema'),
       segmented(
