@@ -479,7 +479,6 @@ function openInput() {
       section('gain', 'Signaali'),
       chans,
       chanSel,
-      h('div', { class: 'field' }, h('span', { class: 'f-ico', html: icons.loop }), h('span', { class: 'f-name' }, 'Looperiin'), levelDb, level),
       info,
       noSignal,
       h('div', { class: 'row' }, restartBtn),
